@@ -916,16 +916,32 @@ document.addEventListener('copy', (e) => {
   e.preventDefault();
 });
 
+// The thinking text is only put on the page while the block is open: long reasoning in a closed block (the usual
+// case) costs nothing to draw, and a block that is still growing only appends what's new (see setThoughtText).
 function addThoughtBlock(bubbleEl, text, { open = false, label = 'Thought' } = {}) {
   const details = document.createElement('details');
   details.className = 'thought-trace';
-  if (open) details.open = true;
   details.innerHTML = `<summary>${icon('bulb', 12)}<span class="thought-label">${escapeHtml(label)}</span></summary><div class="thought-body"></div>`;
-  details.querySelector('.thought-body').textContent = text || '';
+  details._text = text || '';
+  details._shown = 0; // characters of _text already on the page
+  details._node = document.createTextNode('');
+  details.querySelector('.thought-body').appendChild(details._node);
+  details.addEventListener('toggle', () => { if (details.open) syncThoughtText(details); });
+  if (open) { details.open = true; syncThoughtText(details); }
   const bodyEl = bubbleEl.querySelector('.msg-body');
   if (bodyEl) bubbleEl.insertBefore(details, bodyEl);
   else bubbleEl.appendChild(details);
   return details;
+}
+
+function syncThoughtText(details) {
+  const t = details._text || '';
+  if (details._shown > t.length) { details._node.data = t; details._shown = t.length; return; }
+  if (details._shown < t.length) { details._node.appendData(t.slice(details._shown)); details._shown = t.length; }
+}
+function setThoughtText(details, text) {
+  details._text = text;
+  if (details.open) syncThoughtText(details);
 }
 
 function createWorkingIndicator(label = 'Thinking…') {
@@ -1053,21 +1069,33 @@ function createTurnView({ startedAt = Date.now() } = {}) {
 
   const v = { bubbleBody, msgRow, acc: '', thoughtAcc: '', thoughtEl: null, hadToolSinceText: false, finished: false };
   const follow = () => { if (msgRow.isConnected) scrollToLatest(); };
+  const flushThought = () => {
+    if (v.thoughtTimer) { clearTimeout(v.thoughtTimer); v.thoughtTimer = null; }
+    if (v.thoughtEl) setThoughtText(v.thoughtEl, v.thoughtAcc);
+  };
   v.handle = (payload) => {
     if (v.finished) return;
     if (payload.type === 'reasoning') {
+      // Many tiny pieces arrive per second: collect them and update the page a few times a second instead.
       v.thoughtAcc += payload.text;
-      if (!v.thoughtEl) v.thoughtEl = addThoughtBlock(bubbleEl, v.thoughtAcc, { open: false, label: 'Thinking…' });
-      else v.thoughtEl.querySelector('.thought-body').textContent = v.thoughtAcc;
-      setWorkingLabel('Thinking…');
-      follow();
+      if (!v.thoughtEl) { v.thoughtEl = addThoughtBlock(bubbleEl, v.thoughtAcc, { open: false, label: 'Thinking…' }); setWorkingLabel('Thinking…'); follow(); }
+      else if (!v.thoughtTimer) {
+        v.thoughtTimer = setTimeout(() => {
+          v.thoughtTimer = null;
+          if (v.finished || !v.thoughtEl) return;
+          setThoughtText(v.thoughtEl, v.thoughtAcc);
+          if (baseWorkLabel !== 'Thinking…') setWorkingLabel('Thinking…');
+          if (v.thoughtEl.open) follow(); // a closed block doesn't change height
+        }, 150);
+      }
     } else if (payload.type === 'tool_start') {
+      flushThought();
       workingEl.hidden = false;
       setWorkingLabel(`Working · ${payload.name}…`);
       follow();
     } else if (payload.type === 'token') {
       workingEl.hidden = true;
-      if (v.thoughtEl) v.thoughtEl.querySelector('.thought-label').textContent = 'Thought';
+      if (v.thoughtEl && v.thoughtEl.querySelector('.thought-label').textContent !== 'Thought') { flushThought(); v.thoughtEl.querySelector('.thought-label').textContent = 'Thought'; }
       if (v.hadToolSinceText && v.acc && !v.acc.endsWith('\n')) v.acc += '\n\n';
       v.hadToolSinceText = false;
       v.acc += payload.text;
@@ -1094,6 +1122,7 @@ function createTurnView({ startedAt = Date.now() } = {}) {
       // A message the user added while this reply was running: close this bubble, show the message where the
       // model read it, and carry on in a new bubble below it.
       if (v.mdTimer) { clearTimeout(v.mdTimer); v.mdTimer = null; }
+      flushThought();
       workingEl.remove();
       msgRow.classList.remove('is-working');
       if (v.acc) { renderAssistantBody(bubbleBody, v.acc); setMood(msgRow, 'happy'); }
@@ -1115,6 +1144,7 @@ function createTurnView({ startedAt = Date.now() } = {}) {
   };
   v.finish = ({ stopped = false, notice = '' } = {}) => {
     if (v.finished) return;
+    flushThought();
     v.finished = true;
     clearInterval(workTicker);
     workingEl.remove();
