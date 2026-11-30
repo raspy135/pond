@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { matchesCron } from '../lib/scheduler.js';
 import { parseRawEmail, heuristicTriageEmail } from '../lib/email.js';
 import { parseIcsText } from '../lib/calendar.js';
-import { buildStaticSystemPrompt, sliceHistoryCacheFriendly, trimOldThinking } from '../lib/llm.js';
+import { buildStaticSystemPrompt, sliceHistoryCacheFriendly, trimOldThinking, planTurnCompaction } from '../lib/llm.js';
 
 console.log('1) Running unit tests (cron, MIME email parser, iCal .ics, email triage)...');
 
@@ -113,6 +113,29 @@ console.log('   Unit tests passed!\n');
 console.log('2) Running live integration tests (SSE notifications, Email AI triage, Calendar, Jobs, Sentinel, Webhooks, OpenAI API)...');
 
 const capturedChatRequests = [];
+// Compaction during a reply: which part of a running reply gets folded
+{
+  const big = 'x'.repeat(35_000); // ~10k tokens
+  const round = (i, payload = 'ok') => [
+    { role: 'assistant', content: null, tool_calls: [{ id: `c${i}`, type: 'function', function: { name: 't', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: `c${i}`, content: payload },
+  ];
+  const sys = { role: 'system', content: 'sys' };
+  // One turn, 6 rounds of ~10k tokens, 100k context → keep the latest ~25k (2 rounds), fold the first 4
+  const convo = [sys, { role: 'user', content: 'go' }, ...[0, 1, 2, 3, 4, 5].flatMap((i) => round(i, big))];
+  const plan = planTurnCompaction(convo, 1, { contextLength: 100_000 });
+  assert.equal(plan.earlierTurns, 0);
+  assert.equal(plan.foldedSteps, 8, 'four rounds (assistant + tool) folded');
+  assert.equal(convo[plan.keepFrom].tool_calls[0].id, 'c4', 'kept part starts at a round, never at a tool result');
+  // Earlier turns fold even when the running reply fits
+  const withHistory = [sys, { role: 'user', content: 'old' }, { role: 'assistant', content: 'old answer' }, { role: 'user', content: 'go' }, ...round(0)];
+  const p2 = planTurnCompaction(withHistory, 3, { contextLength: 100_000 });
+  assert.deepEqual([p2.earlierTurns, p2.foldedSteps, p2.keepFrom], [2, 0, 4]);
+  // A single huge round is still kept (the latest round always stays); nothing else to fold → null
+  assert.equal(planTurnCompaction([sys, { role: 'user', content: 'go' }, ...round(0, 'y'.repeat(500_000))], 1, { contextLength: 100_000 }), null);
+  assert.equal(planTurnCompaction([sys, { role: 'user', content: 'go' }], 1, {}), null, 'no rounds yet');
+}
+
 const capturedAgentRequests = [];
 const mockLlm = http.createServer((req, res) => {
   if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
@@ -184,6 +207,22 @@ const mockLlm = http.createServer((req, res) => {
     const chunk = (delta, finish = null) =>
       send({ id: 'mock-stream', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] });
 
+    const all = JSON.stringify(msgs);
+    if (/long chain test/i.test(all)) {
+      // A chain of tool calls that crosses 80% of the context (768k) at round 2; after compaction it finishes.
+      const tools = msgs.filter((m) => m.role === 'tool').length;
+      if (/Earlier steps of this reply were folded/.test(all) || tools >= 4) {
+        chunk({ content: 'Chain done' });
+        chunk({}, 'stop');
+        send({ id: 'mock-stream', object: 'chat.completion.chunk', choices: [], usage: { prompt_tokens: 5000, completion_tokens: 10 } });
+      } else {
+        chunk({ tool_calls: [{ index: 0, id: `call_chain_${tools}`, type: 'function', function: { name: 'list_tasks', arguments: JSON.stringify({ n: tools }) } }] });
+        chunk({}, 'tool_calls');
+        send({ id: 'mock-stream', object: 'chat.completion.chunk', choices: [], usage: { prompt_tokens: tools >= 1 ? 650_000 : 100_000, completion_tokens: 20 } });
+      }
+      res.write('data: [DONE]\n\n');
+      return res.end();
+    }
     if (!hasToolResult && /send email/i.test(lastUser)) {
       chunk({
         tool_calls: [
@@ -426,6 +465,31 @@ try {
   assert.equal(t2r1.messages[3].role, 'tool', 'Tool result replayed in Turn 2');
   assert.equal(t2r1.messages[4].reasoning_content, 'The tool gave 42.', 'Final turn reasoning replayed in Turn 2');
   console.log('   ✓ 100% byte-identical reasoning + tool-call KV prefix replay verified!');
+
+  // Compaction during a long chain of tool calls (context 768k from the settings test above)
+  await fetch(`${base}/api/sessions`, { method: 'POST' });
+  const say = (content) => fetch(`${base}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }] }) }).then((r) => r.text());
+  await say('Warm up message');
+  capturedChatRequests.length = 0;
+  const chainSse = await say('Please run long chain test');
+  assert.ok(chainSse.includes('"type":"compacting"') && chainSse.includes('"type":"compacted"'), 'compaction announced during the reply');
+  assert.ok(chainSse.includes('Chain done'), 'the reply carried on after compaction');
+  assert.equal(capturedChatRequests.length, 3, 'two tool rounds, then the answer');
+  const afterCompact = capturedChatRequests[2].messages;
+  assert.equal(afterCompact[0].role, 'system');
+  assert.ok(afterCompact[1].content.includes('<compacted_history>') && afterCompact[1].content.includes('long chain test') && afterCompact[1].content.includes('Earlier steps of this reply were folded'), 'request message carries the summary and a note');
+  assert.equal(afterCompact.filter((m) => m.role === 'user').length, 1, 'earlier turns folded');
+  assert.equal(afterCompact.filter((m) => m.role === 'tool').length, 2, 'latest rounds kept word for word');
+  const conv = await fetch(`${base}/api/conversation`).then((r) => r.json());
+  const savedChat = JSON.parse(await readFile(path.join(tempDataDir, 'sessions', `${conv.sessionId}.json`), 'utf8'));
+  assert.ok(savedChat.compactedSummary, 'summary saved with the chat');
+  assert.equal(savedChat.messages[0].content, 'Please run long chain test', 'saved chat starts at the reply that compacted it');
+  assert.deepEqual(savedChat.messages.map((m) => m.role), ['user', 'assistant', 'tool', 'assistant', 'tool', 'assistant']);
+  // The next turn replays exactly what the model saw after compaction (prefix cache)
+  await say('After the chain');
+  const nextTurn = capturedChatRequests[3].messages;
+  for (let i = 0; i < afterCompact.length; i++) assert.deepEqual(nextTurn[i], afterCompact[i], `message[${i}] replayed byte-identical after compaction`);
+  console.log('   ✓ Compaction during a chain of tool calls (summary, saved chat, byte-identical replay) OK');
 
   // Test Sentinel Out-of-Band Approval Gate on send_email (fresh session)
   await fetch(`${base}/api/sessions`, { method: 'POST' });

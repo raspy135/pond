@@ -1065,6 +1065,7 @@ function noteLiveContext(payload) {
   const l = ctxMeter.live;
   if (!l || !payload) return;
   if (payload.type === 'usage') { l.base = (payload.promptTokens || 0) + (payload.completionTokens || 0); l.extraChars = 0; }
+  else if (payload.type === 'compacted') { l.base = payload.afterTokens || 0; l.extraChars = 0; }
   else if (payload.type === 'reasoning' || payload.type === 'token') l.extraChars += String(payload.text || '').length;
   else if (payload.type === 'tool') { try { l.extraChars += JSON.stringify(payload.result ?? '').length; } catch { /* ignore */ } }
   else return;
@@ -1115,6 +1116,15 @@ function createTurnView({ startedAt = Date.now() } = {}) {
           if (v.thoughtEl.open) follow(); // a closed block doesn't change height
         }, 150);
       }
+    } else if (payload.type === 'compacting') {
+      // The context filled up during a long chain of tool calls: older steps are being summarized.
+      flushThought();
+      workingEl.hidden = false;
+      setWorkingLabel('Compacting context…');
+      follow();
+    } else if (payload.type === 'compacted') {
+      setWorkingLabel('Thinking…');
+      showToast(`Context compacted mid-reply (~${Math.round((payload.beforeTokens || 0) / 1000)}k → ~${Math.round((payload.afterTokens || 0) / 1000)}k tokens)`);
     } else if (payload.type === 'tool_start') {
       flushThought();
       workingEl.hidden = false;

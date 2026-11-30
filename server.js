@@ -29,6 +29,7 @@ import { markTurnCancelled,
   sessionFile,
   onActivity,
   logActivity,
+  compactSessionBefore,
 } from './lib/storage.js';
 import {
   CONFIG,
@@ -121,10 +122,11 @@ async function runBackgroundChatTurn(sessionId, text, extra = null) {
   activeChatControllers.set(requestId, ctrl);
   let recorded = [];
   let measuredUsage = null;
+  let compaction = null;
   let reply = '';
   try {
     for await (const ev of streamChat(messages, { source: 'chat', signal: ctrl.signal, requestId, profile: llm, sessionId })) {
-      if (ev.type === 'record') { recorded = ev.entries || []; measuredUsage = ev.measured || null; continue; }
+      if (ev.type === 'record') { recorded = ev.entries || []; measuredUsage = ev.measured || null; compaction = ev.compaction || null; continue; }
       if (ev.type === 'token') reply += ev.text;
       pushTurnEvent(turn, ev);
     }
@@ -134,6 +136,7 @@ async function runBackgroundChatTurn(sessionId, text, extra = null) {
       const lastAssistant = [...recorded].reverse().find((e) => e.role === 'assistant' && String(e.content || '').trim());
       if (lastAssistant) lastAssistant.pluginFooters = pluginFooters;
     }
+    if (compaction) await applyTurnCompaction(sessionId, userTs, compaction);
     for (const entry of recorded) await appendToSession(sessionId, entry);
     if (measuredUsage) await setSessionUsage(sessionId, measuredUsage);
     if (reply.trim()) broadcast({ type: 'message', sessionId, role: 'assistant', content: reply.trim() });
@@ -144,6 +147,11 @@ async function runBackgroundChatTurn(sessionId, text, extra = null) {
     if (ctrl.signal.aborted && userTs) { await markTurnCancelled(sessionId, userTs).catch(() => {}); broadcast({ type: 'sessions_updated', sessionId }); }
     endTurn(turn, ctrl.signal.aborted ? 'stopped' : 'done');
   }
+}
+// The reply compacted the chat while it ran: shape the saved chat like what the model saw (see llm.js).
+// (No session_compacted broadcast: viewers reload the chat when the turn ends, and the reply already showed it.)
+async function applyTurnCompaction(sessionId, userTs, compaction) {
+  await compactSessionBefore(sessionId, userTs, compaction).catch((e) => console.error('compaction save failed:', e?.message || e));
 }
 onSubagentReports((parentId, reports, pending) => runBackgroundChatTurn(parentId, formatReports(reports, pending), {
   fromAgent: 'reports',
@@ -1271,6 +1279,7 @@ const server = http.createServer(async (req, res) => {
       let assistantText = '';
       let recordedEntries = [];
       let measuredUsage = null;
+      let turnCompaction = null;
       const turn = sessionId ? startTurn({ sessionId, requestId, clientId, acceptsInjections: true }) : null; // lives on even if this tab goes away
       // Keepalive bytes so the client can tell a slow tool call from a dead connection.
       const streamKeepalive = setInterval(() => {
@@ -1283,6 +1292,7 @@ const server = http.createServer(async (req, res) => {
           if (event.type === 'record') {
             recordedEntries = event.entries || [];
             measuredUsage = event.measured || null;
+            turnCompaction = event.compaction || null;
             continue;
           }
           if (event.type === 'token') assistantText += event.text;
@@ -1298,6 +1308,7 @@ const server = http.createServer(async (req, res) => {
           if (lastAssistant) lastAssistant.pluginFooters = pluginFooters;
         }
         if (assistantText.trim()) emitEvent('chat_message', { sessionId, role: 'assistant', content: assistantText.trim(), requestId, source: 'chat' });
+        if (turnCompaction && sessionId && userTs) await applyTurnCompaction(sessionId, userTs, turnCompaction);
         if (recordedEntries.length) {
           let lastSession = null;
           for (const entry of recordedEntries) {
