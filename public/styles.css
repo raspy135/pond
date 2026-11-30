@@ -922,6 +922,22 @@ body.is-subagent #composer, body.is-subagent #attachStrip { display: none !impor
   padding: 10px calc(14px + env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
   font-size: .84rem; color: var(--muted); border-top: 1px solid var(--border); }
 .subagent-bar .sa-text { flex: 1; min-width: 0; }
+/* /goal: the chat's standing objective, above the message box */
+.goal-bar { display: flex; align-items: center; gap: 10px; max-width: 860px; margin: 0 auto; width: calc(100% - 28px);
+  padding: 7px 10px; font-size: .82rem; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.goal-bar[hidden] { display: none; }
+.goal-bar .goal-icon { color: var(--accent); display: flex; }
+.goal-bar[data-status="paused"] .goal-icon { color: var(--muted); }
+.goal-bar .goal-text { flex: 1; min-width: 0; }
+.goal-bar .goal-line { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.goal-bar strong { color: var(--text); font-weight: 600; }
+.goal-bar .goal-status { white-space: nowrap; font-size: .74rem; }
+.goal-bar .goal-obj { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.goal-bar .goal-note-line { font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal-bar .goal-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.agent-card.goal-card .goal-lead { margin-bottom: 4px; }
+.agent-card.goal-note.is-error > div { border-color: var(--danger, #c44); }
+@media (max-width: 640px) { .goal-bar { flex-wrap: wrap; } .goal-bar .goal-actions { width: 100%; justify-content: flex-end; } }
 .subagent-bar strong { color: var(--text); font-weight: 600; }
 .msg-row.user.injected .bubble { border-style: dashed; }
 .msg-row.user.injected.pending .bubble { opacity: .6; }

@@ -9,6 +9,7 @@ import { matchesCron } from '../lib/scheduler.js';
 import { parseRawEmail, heuristicTriageEmail } from '../lib/email.js';
 import { parseIcsText } from '../lib/calendar.js';
 import { buildStaticSystemPrompt, sliceHistoryCacheFriendly, planTurnCompaction, estimateLlmMsgTokens } from '../lib/llm.js';
+import { parseVerdict, continuationText } from '../lib/goals.js';
 
 console.log('1) Running unit tests (cron, MIME email parser, iCal .ics, email triage)...');
 
@@ -116,7 +117,19 @@ const capturedChatRequests = [];
   assert.equal(planTurnCompaction([sys, { role: 'user', content: 'go' }], 1, {}), null, 'no rounds yet');
 }
 
+// /goal judge verdicts and continuation text
+{
+  assert.deepEqual(parseVerdict({ verdict: 'DONE', reason: ' all  good ' }), { verdict: 'done', reason: 'all good' });
+  assert.equal(parseVerdict({ verdict: 'maybe' }), null, 'unknown verdict');
+  assert.equal(parseVerdict({ verdict: 'wait', wait_seconds: 99999 }).waitSeconds, 1800, 'wait capped at 30 min');
+  assert.equal(parseVerdict({ verdict: 'wait', wait_seconds: 1 }).waitSeconds, 30, 'wait at least 30 s');
+  const ct = continuationText({ objective: 'Ship it', subgoals: ['tests pass'], turns: 2, maxTurns: 20 }, { gate: { cmd: 'npm test', code: 1, tail: 'FAIL x' } });
+  assert.ok(ct.startsWith('<goal_continue turn="2/20">') && ct.includes('1. tests pass') && ct.includes('`npm test` → exit 1') && ct.includes('FAIL x'));
+  console.log('   ✓ /goal verdict parsing + continuation text OK');
+}
+
 const capturedAgentRequests = [];
+const capturedJudgeRequests = [];
 const mockLlm = http.createServer((req, res) => {
   if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
     res.writeHead(404);
@@ -144,7 +157,15 @@ const mockLlm = http.createServer((req, res) => {
 
     if (!parsed.stream) {
       let content = 'All good!';
-      if (/Email Intelligence Triage Agent/i.test(sys)) {
+      if (/You check whether an AI assistant has finished a goal/.test(sys)) {
+        capturedJudgeRequests.push(lastUser);
+        const reply = lastUser.split('<reply_end>')[1] || '';
+        content = /nightly/.test(lastUser)
+          ? JSON.stringify({ verdict: 'blocked', reason: 'There is no nightly report to pause.' })
+          : /GOAL MET/.test(reply)
+            ? JSON.stringify({ verdict: 'done', reason: 'Output shows 3/3.' })
+            : JSON.stringify({ verdict: 'continue', reason: 'Run the last step.' });
+      } else if (/Email Intelligence Triage Agent/i.test(sys)) {
         content = JSON.stringify({
           important: true,
           urgency: 'critical',
@@ -202,6 +223,20 @@ const mockLlm = http.createServer((req, res) => {
       }
       res.write('data: [DONE]\n\n');
       return res.end();
+    }
+    if (typeof lastUser === 'string' && /<goal_mode>|<goal_continue/.test(lastUser)) {
+      const answer = () => {
+        const continued = /<goal_continue/.test(lastUser);
+        const text = /gate goal test/.test(lastUser) ? 'GOAL MET (says the model)'
+          : continued ? 'All three steps finished, output shows 3/3. GOAL MET' : 'Step 1 of 3 done.';
+        chunk({ content: text });
+        chunk({}, 'stop');
+        res.write('data: [DONE]\n\n');
+        res.end();
+      };
+      if (!/<goal_continue/.test(lastUser)) setTimeout(answer, 400); // first reply: time to add a criterion / gate
+      else answer();
+      return;
     }
     if (!hasToolResult && /send email/i.test(lastUser)) {
       chunk({
@@ -531,6 +566,55 @@ try {
   assert.ok(toolAsk.tool_calls[0].id, 'Tool call got an id');
   assert.equal(toolResult?.tool_call_id, toolAsk.tool_calls[0].id, 'Tool result id matches its tool call');
   console.log('   ✓ Agent loop replays thinking + matching tool-call ids OK');
+
+  // /goal: judge after each reply, continuation turns, gates before the judge, blocked → paused
+  {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const newChat = async () => (await fetch(`${base}/api/sessions`, { method: 'POST' }).then((r) => r.json())).session.id;
+    const goal = (sessionId, args) => fetch(`${base}/api/goal`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId, args }) }).then((r) => r.json());
+    const settle = async (sessionId, statuses, ms = 20_000) => {
+      for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) {
+        const c = await fetch(`${base}/api/conversation?session=${sessionId}`).then((r) => r.json());
+        if (c.goal && statuses.includes(c.goal.status) && !c.activeTurn) return c;
+      }
+      throw new Error(`goal in ${sessionId} never reached ${statuses}`);
+    };
+    const systemBefore = capturedChatRequests.at(-1).messages[0].content;
+
+    const g1 = await newChat();
+    assert.ok((await goal(g1, '')).message.includes('No goal'), 'status with no goal');
+    const set = await goal(g1, 'Finish the 3-step job');
+    assert.equal(set.ok, true);
+    assert.equal(set.goal.status, 'active');
+    assert.equal((await goal(g1, 'add output shows 3/3')).goal.subgoals.length, 1, 'criterion added while it runs');
+    const c1 = await settle(g1, ['achieved']);
+    assert.equal(c1.goal.turns, 1, 'one continuation turn, then the judge said done');
+    assert.equal(c1.goal.verdict.verdict, 'done');
+    const goalMsgs = c1.messages.filter((m) => m.fromAgent === 'goal');
+    assert.deepEqual(goalMsgs.map((m) => m.goalEvent), ['set', 'continue']);
+    assert.ok(goalMsgs[1].content.includes('<goal_continue turn="1/20">') && goalMsgs[1].content.includes('Run the last step') && goalMsgs[1].content.includes('1. output shows 3/3'), 'continuation carries the judge note and the criterion');
+    assert.equal(capturedChatRequests.at(-1).messages[0].content, systemBefore, 'system prompt unchanged in goal turns (prefix cache)');
+    assert.equal((await goal(g1, 'clear')).goal, null, 'cleared');
+
+    const g2 = await newChat();
+    await goal(g2, 'Pass the gate goal test');
+    const judgedBefore = capturedJudgeRequests.length;
+    assert.equal((await goal(g2, 'gate add node -e "process.exit(3)"')).goal.gates.length, 1);
+    const c2 = await settle(g2, ['paused']);
+    assert.match(c2.goal.pausedReason, /Gate kept failing/);
+    assert.equal(c2.goal.gates[0].failures, 3);
+    const conts = c2.messages.filter((m) => m.fromAgent === 'goal' && m.goalEvent === 'continue');
+    assert.equal(conts.length, 2, 'two retries after the first failure, then paused');
+    assert.ok(conts[0].content.includes('A quality gate failed') && conts[0].content.includes('exit 3'), 'gate output goes to the model');
+    assert.equal(capturedJudgeRequests.length, judgedBefore, 'judge never asked while a gate fails, even though the model claimed success');
+    assert.ok((await goal(g2, 'status')).message.includes('paused'));
+
+    const g3 = await newChat();
+    assert.equal((await goal(g3, '-- pause the nightly report')).goal.objective, 'pause the nightly report', '-- escapes control words');
+    const c3 = await settle(g3, ['paused']);
+    assert.match(c3.goal.pausedReason, /^Blocked: There is no nightly report/);
+    console.log('   ✓ /goal loop (judge, continuation turns, criteria, gates, blocked) OK');
+  }
 
   // Test Static UI assets served cleanly
   for (const asset of ['/', '/app.js', '/sw.js', '/styles.css', '/markdown.js']) {

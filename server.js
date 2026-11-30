@@ -84,6 +84,7 @@ import { readHtml } from './lib/htmlcache.js';
 import { serveShare, ensureShareDir, preparePage, isEmbed } from './lib/share.js';
 import { startTurn, pushTurnEvent, endTurn, getRunningTurn, attachTurn, getRunningSessionIds, abortTurn, queueInjection } from './lib/turns.js';
 import { onSubagentReports, formatReports, stopSubagent } from './lib/subagents.js';
+import { registerGoalStarter, runGoalCommand, restoreGoals, getGoal } from './lib/goals.js';
 import { loadPlugins, listPlugins, setPluginEnabled, savePluginSettings, reloadPlugins, handlePluginRoute, getPluginUiState, takeFooters, emitEvent } from './lib/plugins.js';
 import { getVapid, saveSubscription, removeSubscription, listSubscriptions, pushToAllDevices } from './lib/push.js';
 import { resolveSessionProfile, buildSystemPrompt, buildChatMessages, prepareSessionChatTurn, saveChatImages, compactSession, estimateSessionTokens, buildLiveContext, streamChat, runAgentTurn } from './lib/llm.js';
@@ -107,10 +108,10 @@ const activeChatControllers = new Map();
 // Runs like a normal reply — any open view of the chat attaches to it — and is saved to the chat.
 async function runBackgroundChatTurn(sessionId, text, extra = null) {
   const session = await loadSession(sessionId);
-  if (!session) return;
+  if (!session) return false;
   if (!session.llm) session.llm = await defaultChatLlm();
   const llm = await resolveSessionProfile(session);
-  if (!llm.keyConfigured) return;
+  if (!llm.keyConfigured) return false;
   const requestId = uid();
   const messages = await prepareSessionChatTurn(session, text, { profile: llm, extra });
   const userTs = session.messages[session.messages.length - 1]?.ts || null;
@@ -153,6 +154,8 @@ async function runBackgroundChatTurn(sessionId, text, extra = null) {
 async function applyTurnCompaction(sessionId, userTs, compaction) {
   await compactSessionBefore(sessionId, userTs, compaction).catch((e) => console.error('compaction save failed:', e?.message || e));
 }
+// /goal: after each reply the judge may start the next one, the same way.
+registerGoalStarter(runBackgroundChatTurn);
 onSubagentReports((parentId, reports, pending) => runBackgroundChatTurn(parentId, formatReports(reports, pending), {
   fromAgent: 'reports',
   reports: reports.map((r) => ({ role: r.role, status: r.status, chat: r.sessionId })),
@@ -1025,6 +1028,7 @@ const server = http.createServer(async (req, res) => {
       const session = own || (await getActiveSession()).session;
       return sendJson(res, 200, {
         activeTurn: getRunningTurn(session.id),
+        goal: await getGoal(session.id),
         sessionId: session.id,
         title: session.title,
         updatedAt: session.updatedAt,
@@ -1051,6 +1055,13 @@ const server = http.createServer(async (req, res) => {
       }
       broadcast({ type: 'sessions' }); // the new chat opens in the window that made it, nowhere else
       return sendJson(res, 200, { session: { id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt } });
+    }
+    // /goal <args> for a chat (works while a reply is running: status, pause, clear, add, gates…).
+    if (req.method === 'POST' && pathname === '/api/goal') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const session = await chatFor(body?.sessionId);
+      const result = await runGoalCommand(session.id, typeof body?.args === 'string' ? body.args : '');
+      return sendJson(res, result.error ? 400 : 200, { sessionId: session.id, ...result });
     }
     if (req.method === 'POST' && pathname === '/api/sessions/compact') {
       const body = await readJsonBody(req).catch(() => ({}));
@@ -1379,6 +1390,7 @@ server.listen(CONFIG.port, () => {
 });
 
 startProactiveLoops();
+restoreGoals().catch((err) => console.error('[goals] restore failed:', err?.message || err));
 
 let shuttingDown = false;
 const shutdown = () => {

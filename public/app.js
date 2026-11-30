@@ -1273,10 +1273,77 @@ async function attachToTurn(turn) {
 const BUILTIN_COMMANDS = [
   { name: 'compact', description: 'Summarize older messages now to free up context', builtin: true, run: compactChat },
   { name: 'install', description: 'Install a skill from GitHub: /install owner/repo (or paste "npx skills add …")', builtin: true, run: () => openHub('skills') },
+  { name: 'goal', description: 'Keep working toward a goal over many replies: /goal <what done looks like> · status · pause · resume · clear · add · gate', builtin: true, args: true },
 ];
+
+// ---------- /goal: a standing objective Pond keeps working toward (lib/goals.js) ----------
+// "/goal …" never becomes a chat message: it goes to /api/goal, even while a reply is running.
+function goalArgs(text) {
+  const m = String(text || '').trim().match(/^\/goal(?:\s+([\s\S]*))?$/i);
+  return m ? (m[1] || '').trim() : null;
+}
+async function sendGoalCommand(args) {
+  closeSlashMenu();
+  input.value = '';
+  autoGrowInput();
+  syncSendBtn();
+  const res = await fetch('/api/goal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: currentSessionId, args }) })
+    .then((r) => r.json()).catch(() => ({ error: 'Could not reach Pond' }));
+  if (res.sessionId && res.sessionId !== currentSessionId) return;
+  if ('goal' in res) renderGoalBar(res.goal);
+  addGoalNote(res.error || res.message || '', { error: Boolean(res.error) });
+}
+// The answer to a /goal command: shown in the chat, not saved and never sent to the model.
+function addGoalNote(text, { error = false } = {}) {
+  if (!text) return;
+  const wrap = document.createElement('div');
+  wrap.className = `agent-card goal-note${error ? ' is-error' : ''}`;
+  wrap.innerHTML = `<div><div class="ac-head">${icon('target', 12)}<span>/goal</span></div><div class="ac-body msg-body"></div></div>`;
+  wrap.querySelector('.ac-body').innerHTML = window.renderMarkdown ? window.renderMarkdown(text) : escapeHtml(text);
+  messagesEl.appendChild(wrap);
+  scrollToLatest();
+}
+let currentGoal = null;
+let currentGoalSession = null;
+function renderGoalBar(goal) {
+  const prev = currentGoal;
+  currentGoal = goal || null;
+  const bar = $('#goalBar');
+  if (!bar) return;
+  if (!goal) { bar.hidden = true; bar.innerHTML = ''; return; }
+  const label = {
+    active: `working · turn ${goal.turns}/${goal.maxTurns}`,
+    parked: goal.wait?.kind === 'timer' && goal.wait.until ? `waiting until ${new Date(goal.wait.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'waiting for sub-agents',
+    paused: 'paused',
+    achieved: 'achieved',
+  }[goal.status] || goal.status;
+  const note = goal.status === 'paused' ? goal.pausedReason : (goal.verdict?.reason || '');
+  const btn = (act, text, cls = '') => `<button class="btn sm${cls}" type="button" data-act="${act}">${text}</button>`;
+  bar.dataset.status = goal.status;
+  bar.hidden = false;
+  bar.innerHTML = `<span class="goal-icon">${icon(goal.status === 'achieved' ? 'check-circle' : 'target', 14)}</span>
+    <div class="goal-text">
+      <div class="goal-line"><strong>Goal</strong> <span class="goal-status">${escapeHtml(label)}</span> <span class="goal-obj" title="${escapeHtml(goal.objective)}">${escapeHtml(goal.objective)}</span></div>
+      ${note ? `<div class="goal-note-line">${escapeHtml(note)}</div>` : ''}
+    </div>
+    <div class="goal-actions">
+      ${goal.status === 'active' || goal.status === 'parked' ? btn('pause', 'Pause') : ''}
+      ${goal.status === 'paused' ? btn('resume', 'Resume') : ''}
+      ${goal.status === 'parked' && goal.wait?.kind === 'timer' ? btn('unwait', 'Go now') : ''}
+      ${btn('status', 'Details')}
+      ${btn('clear', goal.status === 'achieved' ? 'Dismiss' : 'Clear')}
+    </div>`;
+  bar.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => sendGoalCommand(b.dataset.act)));
+  if (prev && prev.id === goal.id && prev.status !== goal.status) {
+    if (goal.status === 'achieved') showToast('Goal achieved ✓');
+    else if (goal.status === 'paused') showToast(`Goal paused — ${goal.pausedReason || ''}`);
+  }
+}
 
 async function sendMessage(text) {
   const trimmed = text.trim();
+  const goalCmd = pendingImages.length ? null : goalArgs(trimmed);
+  if (goalCmd !== null) { sendGoalCommand(goalCmd); return; }
   if ((!trimmed && !pendingImages.length) || busy) return;
   // "npx skills add owner/repo" pasted from a README, or "/install owner/repo": install it here, no model turn.
   const installCmd = trimmed.match(/^(?:(?:npx|pnpx|bunx)\s+(?:-y\s+)?skills(?:@\S+)?\s+(?:add|install)|\/install)\s+(\S.*)$/i);
@@ -3067,7 +3134,18 @@ function addAgentCard(m) {
   const card = document.createElement('div');
   wrap.appendChild(card);
   const md = (t) => (window.renderMarkdown ? window.renderMarkdown(t) : escapeHtml(t));
-  if (m.fromAgent === 'reports') {
+  if (m.fromAgent === 'goal') {
+    wrap.classList.add('goal-card');
+    const head = m.goalEvent === 'set'
+      ? `Goal set`
+      : `Continuing toward the goal${m.goalTurn ? ` · turn ${m.goalTurn}/${m.goalMax || '?'}` : ''}`;
+    const lead = m.goalEvent === 'set' ? (m.goalObjective || '') : (m.goalNote || '');
+    card.innerHTML = `<div class="ac-head">${icon('target', 12)}<span>${escapeHtml(head)}</span></div>
+      ${lead ? '<div class="ac-body msg-body goal-lead"></div>' : ''}
+      <details><summary>What Pond was told</summary><div class="ac-body msg-body goal-full"></div></details>`;
+    if (lead) card.querySelector('.goal-lead').innerHTML = md(lead);
+    card.querySelector('.goal-full').innerHTML = md(String(m.content || ''));
+  } else if (m.fromAgent === 'reports') {
     const list = m.reports || [];
     card.innerHTML = `<div class="ac-head">${icon('sparkles', 12)}<span>Sub-agent report${list.length > 1 ? 's' : ''} came back${m.pending?.length ? ` · still working: ${escapeHtml(m.pending.join(', '))}` : ''}</span></div>
       <div class="ac-links"></div>
@@ -3331,6 +3409,8 @@ async function loadConversation({ force = true, silent = false } = {}) {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
     setSubagentView(data);
+    if (data.sessionId !== currentGoalSession) { currentGoal = null; currentGoalSession = data.sessionId || null; } // no "achieved" toast from another chat
+    renderGoalBar(data.goal || null);
     const key = `${data.sessionId || ''}|${data.updatedAt || ''}|${(data.messages || []).length}`;
     if (!force && key === lastRenderedSessionKey) return false;
     if (!force) {
@@ -3629,6 +3709,12 @@ function connectEvents() {
       return;
     }
 
+    if (payload.type === 'goal') {
+      if (payload.sessionId === currentSessionId) renderGoalBar(payload.goal || null);
+      loadSessions();
+      return;
+    }
+
     if (payload.type === 'session_compacted') {
       showToast(`Chat compacted (${payload.folded} older messages summarized)`);
       loadConversation();
@@ -3670,6 +3756,8 @@ function connectEvents() {
 // ---------- Wiring ----------
 composer.addEventListener('submit', (e) => {
   e.preventDefault();
+  const goalCmd = pendingImages.length ? null : goalArgs(input.value);
+  if (goalCmd !== null) { sendGoalCommand(goalCmd); return; } // works while Pond is replying: never stops or joins the reply
   // A reply still attached from another chat must never be stopped by sending here: let go of it and send.
   if (attachedTurn && attachedTurn.sessionId !== currentSessionId) detachTurnView();
   if (busy && activeChatAbort && input.value.trim() && attachedTurn && attachedTurn.sessionId === currentSessionId) {
@@ -3725,7 +3813,7 @@ function renderSlashMenu() {
 function acceptSlash(i = slashIndex) {
   const s = slashMatches[i];
   if (!s) return;
-  input.value = s.builtin ? `/${s.name}` : `/${s.name} `; // trailing space lets you add details, e.g. "/mission-control-dashboard for this week"
+  input.value = s.builtin && !s.args ? `/${s.name}` : `/${s.name} `; // trailing space lets you add details, e.g. "/mission-control-dashboard for this week"
   closeSlashMenu();
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
@@ -3733,7 +3821,9 @@ function acceptSlash(i = slashIndex) {
 
 input.addEventListener('keydown', (e) => {
   if (!$('#slashMenu').hidden && slashMatches.length) {
-    if (e.key === 'Enter' && !e.shiftKey && slashMatches[slashIndex]?.builtin) { e.preventDefault(); acceptSlash(); sendMessage(input.value); return; } // /compact runs at once
+    const picked = slashMatches[slashIndex];
+    // /compact runs at once; /goal (takes words) runs at once only when typed out in full — bare /goal shows its status
+    if (e.key === 'Enter' && !e.shiftKey && picked?.builtin && (!picked.args || input.value.trim().toLowerCase() === `/${picked.name}`)) { e.preventDefault(); acceptSlash(); sendMessage(input.value); return; }
     if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); acceptSlash(); return; }
     if (e.key === 'ArrowDown') { e.preventDefault(); slashIndex = (slashIndex + 1) % slashMatches.length; renderSlashMenu(); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); slashIndex = (slashIndex - 1 + slashMatches.length) % slashMatches.length; renderSlashMenu(); return; }
