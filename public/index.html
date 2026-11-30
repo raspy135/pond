@@ -729,8 +729,18 @@
           <div id="hubPluginsList" class="card-list"></div>
         </section>
         <section class="tab-panel" data-panel="skills">
-          <div class="section-sub">Saved Skills</div>
-          <div class="card-meta" style="margin-bottom:8px;">Reusable procedures Pond can re-run with fresh data. Ask Pond "save this as a skill" after it builds something you like, then run it with <code>/skill-name</code>. Stored in <code>data/skills/&lt;name&gt;/SKILL.md</code>.</div>
+          <div class="section-sub">Install from GitHub</div>
+          <div class="card-meta" style="margin-bottom:8px;">Same sources as <code>npx skills add</code>: <code>owner/repo</code>, a GitHub link, or paste the whole <code>npx skills add …</code> line (also works in the chat box). Installing again updates it.</div>
+          <div class="inline-form">
+            <div class="inline-row">
+              <input type="text" id="skillInstallInput" placeholder="npx skills add xikhar/papercraft" autocomplete="off" spellcheck="false" />
+              <button id="skillInstallBtn" class="btn primary sm">Install</button>
+            </div>
+            <div id="skillInstallResult" class="card-meta" hidden></div>
+          </div>
+
+          <div class="section-sub" style="margin-top:16px;">Saved Skills</div>
+          <div class="card-meta" style="margin-bottom:8px;">Reusable procedures Pond can re-run with fresh data. Ask Pond "save this as a skill" after it builds something you like, then run it with <code>/skill-name</code>. Stored in <code>data/skills/&lt;name&gt;/SKILL.md</code>; skills from <code>npx skills add -g</code> in <code>~/.agents/skills</code> show up too.</div>
           <div id="hubSkillsList" class="card-list"></div>
         </section>
         <section class="tab-panel" data-panel="activity">

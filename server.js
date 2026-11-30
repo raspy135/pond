@@ -28,6 +28,7 @@ import { markTurnCancelled,
   migrateLegacyConversation,
   sessionFile,
   onActivity,
+  logActivity,
 } from './lib/storage.js';
 import {
   CONFIG,
@@ -77,6 +78,7 @@ import { webSearch, activeSearchBackend } from './lib/web.js';
 import { detectPython, resolveRunFile } from './lib/python.js';
 import { ensureLlmConfig, getPublicLlmConfig, saveLlmConfig, resolveProfile, testLlmProfile, setActiveLlm, defaultChatLlm, normEffort } from './lib/llm-config.js';
 import { listSkills, getSkill, deleteSkill } from './lib/skills.js';
+import { installSkill } from './lib/skill-install.js';
 import { readHtml } from './lib/htmlcache.js';
 import { serveShare, ensureShareDir, preparePage, isEmbed } from './lib/share.js';
 import { startTurn, pushTurnEvent, endTurn, getRunningTurn, attachTurn, getRunningSessionIds, abortTurn, queueInjection } from './lib/turns.js';
@@ -848,6 +850,15 @@ const server = http.createServer(async (req, res) => {
     // Skills API
     if (req.method === 'GET' && pathname === '/api/skills') {
       return sendJson(res, 200, { skills: await listSkills() });
+    }
+    if (req.method === 'POST' && pathname === '/api/skills/install') {
+      const body = await readJsonBody(req);
+      const r = await installSkill({ source: body.source, skill: body.skill, list: body.list === true }); // user-initiated, no Sentinel prompt
+      if (r.ok) {
+        for (const i of r.installed) await logActivity({ kind: 'skill', title: `Skill ${i.updated ? 'updated' : 'installed'}: ${i.name}`, detail: `from github.com/${r.source}` });
+        broadcast({ type: 'skills_updated' });
+      }
+      return sendJson(res, r.error ? 400 : 200, r);
     }
     const skillMatch = pathname.match(/^\/api\/skills\/([a-z0-9-]+)$/);
     if (skillMatch && req.method === 'GET') {

@@ -44,6 +44,7 @@ machine, with your model. One Node.js process serves a web app you can install o
 
 **Yours to shape**
 - **Skills** — save any workflow ("make my weekly dashboard") and re-run it by typing `/name` (Tab completes the name).
+  Install Agent Skills from GitHub by pasting the `npx skills add owner/repo` line into the chat box.
 - **Plugins** — extend Pond with a small JavaScript API (tools, events, routes, UI). Example: tokens/second.
   [Write your first plugin in 5 minutes →](docs/plugins.md#your-first-plugin-5-minutes)
 - **Personality** — default, casual, concise, playful, or write your own.
@@ -199,12 +200,18 @@ several endpoints, context length, reasoning effort, and `"inputTypes": ["text",
 | `/dashboard make a weather chart for this week` | Fetches the forecast and builds an animated chart page in Pond's chart style |
 | "Make a 3D model of a lighthouse" | Interactive three.js scene in the chat |
 | "Save this as a skill" | Saves the workflow; run it later with `/its-name` |
+| `npx skills add xikhar/papercraft` | Installs that skill from GitHub; then `/papercraft a reef city at dusk` |
 | Paste a photo | Asks about it (vision models) |
 
 ## Extend
 
-- **Skills** — `data/skills/<name>/SKILL.md` (+ files). Same layout as Claude / Hermes / OpenClaw skills.
+- **Skills** — `data/skills/<name>/SKILL.md` (+ files and folders). Same layout as Claude / Codex / Hermes / OpenClaw skills.
   Built-in skills ship in [`skills/`](skills).
+  - Install from GitHub with the same sources as `npx skills add`: paste `npx skills add owner/repo` (or `/install owner/repo`,
+    a GitHub link, `--skill name` for one skill of several) in the chat box, use Agent Hub → Skills, or just ask Pond.
+    Pond downloads the repo once (no git or npm needed), copies the skill folder whole, and running it again updates it.
+  - Skills you installed for other agents with `npx skills add -g` (in `~/.agents/skills` or `~/.config/agents/skills`)
+    show up in Pond as they are. Set `POND_SKILL_DIRS` in `.env` to add folders, or `none` to turn this off.
 - **Plugins** — `plugins/<id>/plugin.json` + `index.mjs`. Add tools, react to events (`llm_response`, `notification`…),
   expose webhooks, and fill UI slots. Faulty plugins are isolated and auto-disabled. See [docs/plugins.md](docs/plugins.md)
   and the example [`plugins/toks`](plugins/toks).
@@ -213,7 +220,7 @@ several endpoints, context length, reasoning effort, and `"inputTypes": ["text",
 
 ## Security model
 
-- **Sentinel** asks before side effects: sending email, running Python / shell, external MCP tools, saving skills,
+- **Sentinel** asks before side effects: sending email, running Python / shell, external MCP tools, saving or installing skills,
   changing the personality, plugin tools that declare side effects. Approvals appear outside the chat, so a prompt
   injection can't fake one.
 - The AI can't loosen Sentinel rules (e.g. switch a check to "allow") without asking you.
@@ -236,7 +243,8 @@ lib/
   sentinel.js        out-of-band approval gate
   email.js · ms365.js · calendar.js · watchers.js · scheduler.js · web.js · python.js · mcp.js
   push.js            Web Push (VAPID + aes128gcm, zero-dependency)
-  skills.js          built-in + user skills
+  skills.js          built-in, user and shared (~/.agents/skills) skills
+  skill-install.js   install skills from GitHub (npx skills add sources)
   plugins.js         plugin runtime (API v1)
   htmlcache.js       auto-saved HTML / 3D from chat
   storage.js · config.js · llm-config.js · notifications.js

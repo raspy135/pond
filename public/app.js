@@ -1223,11 +1223,24 @@ async function attachToTurn(turn) {
 // Commands built into the message box (shown in the / menu before skills).
 const BUILTIN_COMMANDS = [
   { name: 'compact', description: 'Summarize older messages now to free up context', builtin: true, run: compactChat },
+  { name: 'install', description: 'Install a skill from GitHub: /install owner/repo (or paste "npx skills add …")', builtin: true, run: () => openHub('skills') },
 ];
 
 async function sendMessage(text) {
   const trimmed = text.trim();
   if ((!trimmed && !pendingImages.length) || busy) return;
+  // "npx skills add owner/repo" pasted from a README, or "/install owner/repo": install it here, no model turn.
+  const installCmd = trimmed.match(/^(?:(?:npx|pnpx|bunx)\s+(?:-y\s+)?skills(?:@\S+)?\s+(?:add|install)|\/install)\s+(\S.*)$/i);
+  if (installCmd && !pendingImages.length && !trimmed.includes('\n')) {
+    closeSlashMenu();
+    input.value = '';
+    autoGrowInput();
+    showToast('Installing skill…');
+    installSkillFrom(trimmed.startsWith('/') ? installCmd[1] : trimmed).then((r) => {
+      if (r?.choose || r?.error) openHub('skills'); // the picker / error is shown in the Skills tab
+    });
+    return;
+  }
   const cmd = BUILTIN_COMMANDS.find((c) => trimmed.toLowerCase() === `/${c.name}`);
   if (cmd && !pendingImages.length) {
     closeSlashMenu();
@@ -2901,14 +2914,16 @@ async function loadSkillsPanel() {
     const c = document.createElement('div');
     c.className = 'hub-card';
     c.innerHTML = `
-      <div class="card-top"><span class="inline-icon-text">${icon('sparkles', 14)}<span>/${escapeHtml(s.name)}</span></span><span class="card-meta">${s.builtin ? '<span class="pill">built-in</span>' : s.overridesBuiltin ? '<span class="pill">customized</span>' : new Date(s.updatedAt).toLocaleDateString()}</span></div>
+      <div class="card-top"><span class="inline-icon-text">${icon('sparkles', 14)}<span>/${escapeHtml(s.name)}</span></span><span class="card-meta">${skillBadge(s)}</span></div>
       <div class="card-text">${escapeHtml(s.description || '')}</div>
-      ${s.files?.length ? `<div class="card-meta">Files: ${s.files.map(escapeHtml).join(', ')}</div>` : ''}
+      ${s.source ? `<div class="card-meta">From <a href="${escapeHtml(s.url || `https://github.com/${s.source}`)}" target="_blank" rel="noopener">${escapeHtml(s.source)}</a>${s.commit ? ` @ ${escapeHtml(s.commit.slice(0, 7))}` : ''}</div>` : ''}
+      ${s.files?.length ? `<div class="card-meta">Files: ${skillFilesSummary(s.files)}</div>` : ''}
       <pre class="skill-md" hidden></pre>
       <div class="btn-group">
         <button class="btn primary sm" data-act="run">Run</button>
         <button class="btn sm" data-act="view">View</button>
-        ${s.builtin ? '' : '<button class="btn danger sm" data-act="del">Delete</button>'}
+        ${s.source ? '<button class="btn sm" data-act="update">Update</button>' : ''}
+        ${s.builtin || s.kind === 'external' ? '' : '<button class="btn danger sm" data-act="del">Delete</button>'}
       </div>`;
     c.querySelector('[data-act="run"]').onclick = () => { $('#hubModal').hidden = true; sendMessage(`/${s.name}`); };
     c.querySelector('[data-act="view"]').onclick = async () => {
@@ -2916,6 +2931,8 @@ async function loadSkillsPanel() {
       if (pre.hidden && !pre.textContent) pre.textContent = (await fetch(`/api/skills/${s.name}`).then((r) => r.json())).markdown || '';
       pre.hidden = !pre.hidden;
     };
+    const updBtn = c.querySelector('[data-act="update"]');
+    if (updBtn) updBtn.onclick = () => installSkillFrom(s.source);
     const delBtn = c.querySelector('[data-act="del"]');
     if (delBtn) delBtn.onclick = async () => {
       if (!confirm(`Delete skill "${s.name}"?`)) return;
@@ -2925,6 +2942,49 @@ async function loadSkillsPanel() {
     el.appendChild(c);
   }
 }
+
+function skillBadge(s) {
+  if (s.builtin) return '<span class="pill">built-in</span>';
+  if (s.kind === 'external') return '<span class="pill" title="Installed with npx skills (read-only here)">npx skills</span>';
+  if (s.source) return '<span class="pill">GitHub</span>';
+  if (s.overridesBuiltin) return '<span class="pill">customized</span>';
+  return new Date(s.updatedAt).toLocaleDateString();
+}
+// Top-level files and folders with counts, e.g. "template.html, references/ (16), assets/ (45)".
+function skillFilesSummary(files) {
+  const groups = new Map();
+  for (const f of files) { const top = f.includes('/') ? `${f.split('/')[0]}/` : f; groups.set(top, (groups.get(top) || 0) + 1); }
+  return [...groups].map(([k, n]) => escapeHtml(k.endsWith('/') ? `${k} (${n})` : k)).join(', ');
+}
+
+// Install / update a skill from GitHub (owner/repo, a link, or a pasted "npx skills add …" line).
+// Repos with several skills come back with a list to pick from.
+async function installSkillFrom(source, skill = '') {
+  const out = $('#skillInstallResult');
+  const say = (html) => { if (out) { out.innerHTML = html; out.hidden = !html; } };
+  say(`Installing ${escapeHtml(String(source).replace(/^npx\s+skills\s+add\s+/i, ''))}…`);
+  let r;
+  try {
+    r = await fetch('/api/skills/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source, skill }) }).then((x) => x.json());
+  } catch (e) { r = { error: e.message }; }
+  if (r.choose) {
+    say(`<div>${escapeHtml(r.source)} has ${r.skills.length} skills — pick one:</div><div class="btn-group" style="margin-top:6px;flex-wrap:wrap;">${r.skills.map((k) => `<button class="btn sm" data-skill="${escapeHtml(k.name)}" title="${escapeHtml(k.description)}">${escapeHtml(k.name)}</button>`).join('')}<button class="btn sm" data-skill="*">All</button></div>`);
+    out?.querySelectorAll('[data-skill]').forEach((b) => { b.onclick = () => installSkillFrom(source, b.dataset.skill); });
+    return r;
+  }
+  if (r.error) { say(`<span style="color:var(--danger)">${escapeHtml(r.error)}</span>`); showToast(r.error); return r; }
+  const names = r.installed.map((i) => `/${i.name}`).join(', ');
+  say(`${r.installed.some((i) => i.updated) ? 'Updated' : 'Installed'} ${escapeHtml(names)} — run it from the chat box.`);
+  showToast(`Skill ready: ${names}`);
+  refreshSkillCache();
+  if (!$('#hubModal').hidden) loadSkillsPanel();
+  return r;
+}
+$('#skillInstallBtn')?.addEventListener('click', () => {
+  const v = $('#skillInstallInput').value.trim();
+  if (v) installSkillFrom(v).then((r) => { if (r?.ok) $('#skillInstallInput').value = ''; });
+});
+$('#skillInstallInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#skillInstallBtn').click(); } });
 
 // ---------- Sessions ----------
 // Pinned chats sit at the top in the user's order (drag to reorder; drag a chat above the line to pin it, below to
