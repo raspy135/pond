@@ -1045,6 +1045,32 @@ function setBusy(v) {
 // Leaving the chat only *detaches* the view — the server keeps working and the reply is saved to its chat.
 let attachedTurn = null; // { requestId, sessionId, view, abort, detached, stopRequested }
 
+// Context meter. Between replies it shows the saved chat's size (/api/state). While a reply runs in this view it
+// follows the model server's exact count after each request ('usage' events) plus what has streamed in since
+// (thinking, text, tool results — ~3.5 chars/token), so it grows with a long turn instead of waiting for the end.
+const ctxMeter = { contextLength: 0, saved: null, live: null, timer: null };
+function ctxMeterTokens() {
+  const l = ctxMeter.live;
+  if (!l) return ctxMeter.saved;
+  const base = l.base ?? ctxMeter.saved;
+  return base == null ? null : base + Math.ceil(l.extraChars / 3.5);
+}
+function renderContextLine() {
+  const used = ctxMeterTokens();
+  if (!ctxMeter.contextLength || used == null) return;
+  const pct = Math.min(100, Math.round((used / ctxMeter.contextLength) * 100));
+  $('#contextLine').textContent = `Context: ~${(used / 1000).toFixed(1)}k / ${Math.round(ctxMeter.contextLength / 1000)}k (${pct}% · auto-compacts at 80%)`;
+}
+function noteLiveContext(payload) {
+  const l = ctxMeter.live;
+  if (!l || !payload) return;
+  if (payload.type === 'usage') { l.base = (payload.promptTokens || 0) + (payload.completionTokens || 0); l.extraChars = 0; }
+  else if (payload.type === 'reasoning' || payload.type === 'token') l.extraChars += String(payload.text || '').length;
+  else if (payload.type === 'tool') { try { l.extraChars += JSON.stringify(payload.result ?? '').length; } catch { /* ignore */ } }
+  else return;
+  if (!ctxMeter.timer) ctxMeter.timer = setTimeout(() => { ctxMeter.timer = null; renderContextLine(); }, 250);
+}
+
 function createTurnView({ startedAt = Date.now() } = {}) {
   let bubbleBody, msgRow, bubbleEl, workingEl;
   const newBubble = () => {
@@ -1075,6 +1101,7 @@ function createTurnView({ startedAt = Date.now() } = {}) {
   };
   v.handle = (payload) => {
     if (v.finished) return;
+    noteLiveContext(payload);
     if (payload.type === 'reasoning') {
       // Many tiny pieces arrive per second: collect them and update the page a few times a second instead.
       v.thoughtAcc += payload.text;
@@ -1182,8 +1209,19 @@ async function readSse(resp, onEvent) {
   }
 }
 
-function takeTurn(t) { attachedTurn = t; activeChatAbort = t.abort; activeRequestId = t.requestId; streamStalled = false; lastStreamAt = Date.now(); setBusy(true); }
-function releaseTurn(t) { if (attachedTurn !== t) return; attachedTurn = null; activeRequestId = null; streamStalled = false; lastStreamAt = 0; setBusy(false); }
+function takeTurn(t) {
+  attachedTurn = t; activeChatAbort = t.abort; activeRequestId = t.requestId; streamStalled = false; lastStreamAt = Date.now(); setBusy(true);
+  ctxMeter.live = { requestId: t.requestId, base: null, extraChars: 0 };
+}
+function releaseTurn(t) {
+  if (attachedTurn !== t) return;
+  attachedTurn = null; activeRequestId = null; streamStalled = false; lastStreamAt = 0; setBusy(false);
+  if (ctxMeter.live?.requestId === t.requestId) {
+    // Keep showing the last live size until /api/state brings the saved one — unless this view just left the chat.
+    if (!t.detached) ctxMeter.saved = ctxMeterTokens();
+    ctxMeter.live = null;
+  }
+}
 
 // Stop *rendering* the running reply (switching chats / re-rendering). The server turn keeps going.
 function detachTurnView() {
@@ -1216,6 +1254,7 @@ async function attachToTurn(turn) {
       releaseTurn(t);
       if (t.stopRequested) { lastRenderedSessionKey = ''; renderedConv.liveTail = false; }
       setTimeout(() => loadConversation({ force: false, silent: true }).then(() => loadSessions()), 600); // adopt the saved copy (footers)
+      refreshState(); // the saved chat's measured size
     }
   }
 }
@@ -1340,12 +1379,9 @@ async function refreshState() {
     $('#modelChipText').textContent = s.llmLabel && s.llmLabel !== 'Default' ? s.llmLabel : String(s.model || 'Model').split('/').pop();
     $('#modelChipEffort').textContent = s.reasoningEffort && s.reasoningEffort !== 'default' ? s.reasoningEffort : '';
     $('#modelChip').title = `${s.model} — switch model / reasoning effort`;
-    if (s.contextLength && s.sessionTokens != null) {
-      const pct = Math.min(100, Math.round((s.sessionTokens / s.contextLength) * 100));
-      const usedK = (s.sessionTokens / 1000).toFixed(1);
-      const maxK = Math.round(s.contextLength / 1000);
-      $('#contextLine').textContent = `Context: ~${usedK}k / ${maxK}k (${pct}% · auto-compacts at 80%)`;
-    }
+    ctxMeter.contextLength = s.contextLength || 0;
+    if (s.sessionTokens != null) ctxMeter.saved = s.sessionTokens;
+    renderContextLine();
 
     const aggr = (s.proactive?.aggressiveness || 'high').toUpperCase();
     $('#proactiveLine').textContent = s.proactive?.enabled

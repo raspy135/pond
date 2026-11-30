@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { matchesCron } from '../lib/scheduler.js';
 import { parseRawEmail, heuristicTriageEmail } from '../lib/email.js';
 import { parseIcsText } from '../lib/calendar.js';
-import { buildStaticSystemPrompt, sliceHistoryCacheFriendly } from '../lib/llm.js';
+import { buildStaticSystemPrompt, sliceHistoryCacheFriendly, trimOldThinking } from '../lib/llm.js';
 
 console.log('1) Running unit tests (cron, MIME email parser, iCal .ics, email triage)...');
 
@@ -80,12 +80,40 @@ const w1 = sliceHistoryCacheFriendly(longHist);
 const w2 = sliceHistoryCacheFriendly([...longHist, { role: 'user', content: 'msg-50' }]);
 assert.equal(w1[0].content, w2[0].content, 'Chunked history window keeps prefix start stable across turns');
 
+// Old thinking is trimmed in batches of 3: the last 3–5 are sent, and the prompt prefix changes only every 3rd round
+{
+  const convoAt = (n) => {
+    const m = [{ role: 'system', content: 'sys' }, { role: 'user', content: 'go' }];
+    for (let i = 0; i < n; i++) {
+      m.push({ role: 'assistant', content: null, reasoning_content: `think ${i}`, tool_calls: [{ id: `c${i}`, type: 'function', function: { name: 'x', arguments: '{}' } }] });
+      m.push({ role: 'tool', tool_call_id: `c${i}`, content: 'ok' });
+    }
+    return m;
+  };
+  const kept = (n) => trimOldThinking(convoAt(n)).filter((m) => m.reasoning_content).length;
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map(kept), [1, 2, 3, 4, 5, 3, 4, 5, 3, 4, 3], 'last 3–5 thinking blocks kept');
+  const trimmed = trimOldThinking(convoAt(6));
+  assert.equal(trimmed[2].reasoning_content, undefined, 'oldest thinking dropped');
+  assert.equal(trimmed[2].tool_calls.length, 1, 'tool calls kept when thinking is dropped');
+  assert.equal(convoAt(6)[2].reasoning_content, 'think 0', 'input not mutated');
+  let breaks = 0;
+  for (let n = 2; n <= 12; n++) {
+    const prev = trimOldThinking(convoAt(n - 1));
+    const cur = trimOldThinking(convoAt(n));
+    if (JSON.stringify(cur.slice(0, prev.length)) !== JSON.stringify(prev)) breaks++;
+  }
+  assert.equal(breaks, 3, 'prefix changes only when a batch is trimmed (rounds 6, 9, 12)');
+  const allThinking = trimOldThinking([{ role: 'user', content: 'q' }, ...Array.from({ length: 6 }, (_, i) => ({ role: 'assistant', content: null, reasoning: `t${i}` }))]);
+  assert.equal(allThinking[1].content, '', 'an all-thinking reply stays a valid message');
+}
+
 console.log('   Unit tests passed!\n');
 
 // ---------- 2) Spin up local Mock LLM + Pond Server for Live Integration Tests ----------
 console.log('2) Running live integration tests (SSE notifications, Email AI triage, Calendar, Jobs, Sentinel, Webhooks, OpenAI API)...');
 
 const capturedChatRequests = [];
+const capturedAgentRequests = [];
 const mockLlm = http.createServer((req, res) => {
   if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
     res.writeHead(404);
@@ -100,6 +128,16 @@ const mockLlm = http.createServer((req, res) => {
     const sys = msgs[0]?.content || '';
     const lastUser = [...msgs].reverse().find((m) => m.role === 'user')?.content || '';
     const hasToolResult = msgs.some((m) => m.role === 'tool');
+
+    if (!parsed.stream && /agent thinking test/i.test(lastUser)) {
+      // Background agent loop (runAgentTurn): round 1 thinks and calls a tool (no id, on purpose); round 2 answers.
+      capturedAgentRequests.push(parsed);
+      const message = hasToolResult
+        ? { role: 'assistant', content: 'Agent done', reasoning_content: 'Tasks listed.' }
+        : { role: 'assistant', content: null, reasoning_content: 'I should list the tasks first.', tool_calls: [{ type: 'function', function: { name: 'list_tasks', arguments: '{}' } }] };
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ id: 'mock-agent', object: 'chat.completion', choices: [{ index: 0, message, finish_reason: hasToolResult ? 'stop' : 'tool_calls' }] }));
+    }
 
     if (!parsed.stream) {
       let content = 'All good!';
@@ -174,11 +212,15 @@ const mockLlm = http.createServer((req, res) => {
         ],
       });
       chunk({}, 'tool_calls');
+      send({ id: 'mock-stream', object: 'chat.completion.chunk', choices: [], usage: { prompt_tokens: 1200, completion_tokens: 300 } });
     } else {
       if (hasToolResult) chunk({ reasoning_content: 'The tool gave 42.' });
       const text = hasToolResult ? 'Result is 42 — handled cleanly.' : `Streamed reply to ${lastUser.slice(0, 40)}`;
       chunk({ content: text });
       chunk({}, 'stop');
+      if (hasToolResult && /calc prefix test/i.test(JSON.stringify(msgs))) {
+        send({ id: 'mock-stream', object: 'chat.completion.chunk', choices: [], usage: { prompt_tokens: 1600, completion_tokens: 40 } });
+      }
     }
     res.write('data: [DONE]\n\n');
     res.end();
@@ -360,6 +402,12 @@ try {
   }).then((r) => r.text());
   assert.ok(turn1Sse.includes('"type":"reasoning"'), 'Streamed reasoning tokens to UI');
   assert.ok(turn1Sse.includes('"type":"tool_start"'), 'Streamed tool_start for working animation');
+  // The context meter follows the model server's exact count after every request of a running turn…
+  const usageEvents = turn1Sse.split('\n').filter((l) => l.startsWith('data:') && l.includes('"type":"usage"')).map((l) => JSON.parse(l.slice(5)));
+  assert.deepEqual(usageEvents.map((u) => u.promptTokens + u.completionTokens), [1500, 1640], 'usage event after each request of the turn');
+  // …and once the turn is saved, /api/state reports that measured size for the chat
+  const stateAfterTurn1 = await fetch(`${base}/api/state`).then((r) => r.json());
+  assert.equal(stateAfterTurn1.sessionTokens, 1640, 'Context size after a turn = measured prompt + completion');
 
   await fetch(`${base}/api/chat`, {
     method: 'POST',
@@ -423,6 +471,22 @@ try {
   }).then((r) => r.json());
   assert.ok(oaiRes.choices?.[0]?.message?.content?.includes('Pond reply'), 'OpenAI-compatible endpoint returned completion');
   console.log('   ✓ OpenAI-compatible /api/v1/chat/completions API OK');
+
+  // Background agent loop must send the model's thinking back on the next round, with matching tool-call ids
+  const agentRes = await fetch(`${base}/api/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'pond', messages: [{ role: 'user', content: 'agent thinking test' }] }),
+  }).then((r) => r.json());
+  assert.ok(agentRes.choices?.[0]?.message?.content?.includes('Agent done'), 'Agent loop finished');
+  assert.equal(capturedAgentRequests.length, 2, 'Agent loop made two model calls');
+  const round2 = capturedAgentRequests[1].messages;
+  const toolAsk = round2.find((m) => m.role === 'assistant' && Array.isArray(m.tool_calls));
+  assert.equal(toolAsk?.reasoning_content, 'I should list the tasks first.', 'Round-1 thinking sent back in round 2');
+  const toolResult = round2.find((m) => m.role === 'tool');
+  assert.ok(toolAsk.tool_calls[0].id, 'Tool call got an id');
+  assert.equal(toolResult?.tool_call_id, toolAsk.tool_calls[0].id, 'Tool result id matches its tool call');
+  console.log('   ✓ Agent loop replays thinking + matching tool-call ids OK');
 
   // Test Static UI assets served cleanly
   for (const asset of ['/', '/app.js', '/sw.js', '/styles.css', '/markdown.js']) {

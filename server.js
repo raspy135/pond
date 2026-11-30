@@ -338,7 +338,11 @@ const server = http.createServer(async (req, res) => {
       const importantEmails = activeEmails.filter((e) => e.importance?.important).slice(0, 15);
       // the model shown is the one THIS chat uses (its own pick, else the default)
       const chatLlm = activeSessWrap.session?.llm ? await resolveSessionProfile(activeSessWrap.session) : llm;
-      const sessionTokens = estimateSessionTokens(activeSessWrap.session, { profileKey: chatLlm.profileKey });
+      // While a reply runs, its messages aren't saved yet: use the model server's count from its latest request.
+      const liveUsage = activeSessWrap.session ? getRunningTurn(activeSessWrap.session.id)?.usage : null;
+      const sessionTokens = liveUsage
+        ? liveUsage.promptTokens + liveUsage.completionTokens
+        : estimateSessionTokens(activeSessWrap.session, { profileKey: chatLlm.profileKey });
       return sendJson(res, 200, {
         assistantName: CONFIG.assistantName,
         ui: CONFIG.ui,
