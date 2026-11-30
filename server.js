@@ -72,6 +72,7 @@ import { listArtifacts, getArtifact, deleteArtifact, registerSettingsReloadHook 
 import { playwrightEntry, EXTENSION_TOKEN_ENV } from './lib/browser-setup.js';
 import { handleAppRoute } from './lib/apps.js';
 import { synthesizeGoogle, listGoogleVoices, googleTtsConfigured } from './lib/tts.js';
+import { ensureThree, threeFile, threeStatus } from './lib/three-loader.js';
 import { webSearch, activeSearchBackend } from './lib/web.js';
 import { detectPython, resolveRunFile } from './lib/python.js';
 import { ensureLlmConfig, getPublicLlmConfig, saveLlmConfig, resolveProfile, testLlmProfile, setActiveLlm, defaultChatLlm, normEffort } from './lib/llm-config.js';
@@ -208,6 +209,18 @@ const MIME = {
 
 async function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname);
+  // three.js comes from npm at startup (lib/three-loader.js), not from public/. Sandboxed 3D viewports (opaque
+  // origin) import it as ES modules, so it needs CORS. Revalidated each load: a new release swaps the files.
+  if (rel.startsWith('/vendor/three/')) {
+    const file = await threeFile(rel.slice('/vendor/three/'.length));
+    const tag = `"three-${threeStatus().version}"`;
+    if (file && req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Access-Control-Allow-Origin': '*' }); return res.end(); }
+    let data = null;
+    if (file) { try { data = await readFile(file); } catch { /* missing */ } }
+    if (!data) { res.writeHead(file || threeStatus().version ? 404 : 503, { 'Content-Type': 'text/plain; charset=utf-8', 'Access-Control-Allow-Origin': '*' }); return res.end(file || threeStatus().version ? 'Not found' : (threeStatus().error || 'three.js is not available')); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', ETag: tag, 'Access-Control-Allow-Origin': '*' });
+    return res.end(data);
+  }
   // The app lives at /app/ (its install scope), so pages Pond makes (/artifacts, /share, /apps) open in the browser.
   if (rel === '/') { const q = (req.url || '').indexOf('?'); res.writeHead(302, { Location: `/app/${q >= 0 ? req.url.slice(q) : ''}` }); return res.end(); }
   if (rel === '/app') { res.writeHead(301, { Location: '/app/' }); return res.end(); }
@@ -1320,6 +1333,7 @@ await migrateLegacyConversation();
 // A misbehaving plugin (or library) must never crash the server with an unhandled rejection.
 process.on('unhandledRejection', (err) => console.error('[unhandledRejection]', err?.stack || err));
 await loadPlugins().catch((err) => console.error('[plugins] load failed:', err?.message || err));
+ensureThree(); // latest three.js from npm, in the background (3D requests wait for it)
 await initMcpServers();
 
 const bootLlm = await resolveProfile();

@@ -28,7 +28,7 @@
     return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#0f1117}canvas{display:block;width:100%;height:100%;touch-action:none}
 #err{position:absolute;left:8px;top:8px;right:8px;color:#ff9b9b;font:12px ui-monospace,monospace;white-space:pre-wrap;pointer-events:none}</style>
-<script type="importmap">{"imports":{"three":"${origin}/vendor/three/three.module.js","three/addons/":"${origin}/vendor/three/addons/"}}<\/script>
+<script type="importmap">{"imports":{"three":"${origin}/vendor/three/three.module.js","three/addons/":"${origin}/vendor/three/addons/","three/webgpu":"${origin}/vendor/three/three.webgpu.js","three/tsl":"${origin}/vendor/three/three.tsl.js"}}<\/script>
 </head><body><script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -80,7 +80,7 @@ ${user}
     const o = location.origin;
     return `<script>document.documentElement.setAttribute('data-theme','${theme}');addEventListener('message',function(e){if(e.data&&e.data.pondTheme)document.documentElement.setAttribute('data-theme',e.data.pondTheme)});`
       + `(function(){var last=0;function post(){var d=document.documentElement,h=Math.ceil(d.getBoundingClientRect().height)||d.scrollHeight;if(Math.abs(h-last)>4){last=h;parent.postMessage({pondFrameHeight:h},'*');}}addEventListener('load',function(){post();if(window.ResizeObserver)new ResizeObserver(post).observe(document.body);setTimeout(post,1500);});})();<\/script>`
-      + `<script type="importmap">{"imports":{"three":"${o}/vendor/three/three.module.js","three/addons/":"${o}/vendor/three/addons/"}}<\/script>`;
+      + `<script type="importmap">{"imports":{"three":"${o}/vendor/three/three.module.js","three/addons/":"${o}/vendor/three/addons/","three/webgpu":"${o}/vendor/three/three.webgpu.js","three/tsl":"${o}/vendor/three/three.tsl.js"}}<\/script>`;
   }
   function withPrelude(code) {
     const pre = htmlPrelude();
