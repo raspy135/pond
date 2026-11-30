@@ -41,6 +41,8 @@ machine, with your model. One Node.js process serves a web app you can install o
 - Everything the AI builds is auto-saved, so it can reuse and edit it later.
 - **Pond Share** — files the AI makes get a `/share/…` link that opens on your phone too, and a link on its own
   line is shown embedded in the message (pages live, images inline, other files as a card).
+- **Pages as apps** — install any page Pond makes (a dashboard, a tide chart…) on your phone or desktop as an app with
+  its own icon. [How →](#pages-as-apps)
 
 **Yours to shape**
 - **Skills** — save any workflow ("make my weekly dashboard") and re-run it by typing `/name` (Tab completes the name).
@@ -156,15 +158,34 @@ Then: `systemctl --user restart pond` · `systemctl --user stop pond` · logs: `
 
 ## Use it on your phone
 
-Pond is an installable web app (PWA). Push notifications need HTTPS — the easiest way is
-[Tailscale](https://tailscale.com):
+Pond is an installable web app (PWA). Installing it and push notifications need HTTPS, and Pond has no login —
+so the easiest way is [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve): it gives Pond a real
+HTTPS address that only your own devices can open. No port forwarding, nothing exposed to the internet.
 
-```bash
-tailscale serve --bg --https=8443 8787
-```
+1. Install [Tailscale](https://tailscale.com/download) on the computer that runs Pond and on your phone, and sign in
+   with the same account on both.
+2. On the computer, run:
 
-Then on your phone open `https://<your-pc>.<tailnet>.ts.net:8443`, **Share → Add to Home Screen**, open Pond from the
-home-screen icon, tap 🔔 → **Allow** → **Test push**. Chats, settings and notifications sync across all devices.
+   ```bash
+   tailscale serve --bg --https=8443 8787
+   ```
+
+   The first time, it prints a link to turn on Serve and HTTPS certificates for your tailnet — open it, approve, and
+   run the command again. `--bg` keeps it serving in the background; `tailscale serve status` shows the address.
+3. On your phone open `https://<your-pc>.<tailnet>.ts.net:8443`, **Share → Add to Home Screen**, open Pond from the
+   home-screen icon, tap 🔔 → **Allow** → **Test push**.
+
+Chats, settings and notifications sync across all devices.
+
+> HTTPS certificate names are published in public certificate logs, so don't put anything private in the computer's
+> Tailscale machine name.
+
+### Pages as apps
+
+Any page Pond makes — a dashboard, a tide chart, a tracker — can be an app of its own. Tap **Open ↗** on the page in
+the chat, then install it from the browser (**Share → Add to Home Screen** on iPhone, **Install** in Chrome / Android).
+It gets its own icon and full-screen window, and when Pond updates the page (say, from a morning routine), the app
+shows the new version.
 
 ## Configure
 
