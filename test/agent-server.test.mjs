@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { matchesCron } from '../lib/scheduler.js';
 import { parseRawEmail, heuristicTriageEmail } from '../lib/email.js';
 import { parseIcsText } from '../lib/calendar.js';
-import { buildStaticSystemPrompt, sliceHistoryCacheFriendly, trimOldThinking, planTurnCompaction } from '../lib/llm.js';
+import { buildStaticSystemPrompt, sliceHistoryCacheFriendly, planTurnCompaction, estimateLlmMsgTokens } from '../lib/llm.js';
 
 console.log('1) Running unit tests (cron, MIME email parser, iCal .ics, email triage)...');
 
@@ -80,31 +80,11 @@ const w1 = sliceHistoryCacheFriendly(longHist);
 const w2 = sliceHistoryCacheFriendly([...longHist, { role: 'user', content: 'msg-50' }]);
 assert.equal(w1[0].content, w2[0].content, 'Chunked history window keeps prefix start stable across turns');
 
-// Old thinking is trimmed in batches of 3: the last 3–5 are sent, and the prompt prefix changes only every 3rd round
+// Every earlier thinking block is sent back unchanged (no trimming: it broke the prompt prefix cache)
 {
-  const convoAt = (n) => {
-    const m = [{ role: 'system', content: 'sys' }, { role: 'user', content: 'go' }];
-    for (let i = 0; i < n; i++) {
-      m.push({ role: 'assistant', content: null, reasoning_content: `think ${i}`, tool_calls: [{ id: `c${i}`, type: 'function', function: { name: 'x', arguments: '{}' } }] });
-      m.push({ role: 'tool', tool_call_id: `c${i}`, content: 'ok' });
-    }
-    return m;
-  };
-  const kept = (n) => trimOldThinking(convoAt(n)).filter((m) => m.reasoning_content).length;
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map(kept), [1, 2, 3, 4, 5, 3, 4, 5, 3, 4, 3], 'last 3–5 thinking blocks kept');
-  const trimmed = trimOldThinking(convoAt(6));
-  assert.equal(trimmed[2].reasoning_content, undefined, 'oldest thinking dropped');
-  assert.equal(trimmed[2].tool_calls.length, 1, 'tool calls kept when thinking is dropped');
-  assert.equal(convoAt(6)[2].reasoning_content, 'think 0', 'input not mutated');
-  let breaks = 0;
-  for (let n = 2; n <= 12; n++) {
-    const prev = trimOldThinking(convoAt(n - 1));
-    const cur = trimOldThinking(convoAt(n));
-    if (JSON.stringify(cur.slice(0, prev.length)) !== JSON.stringify(prev)) breaks++;
-  }
-  assert.equal(breaks, 3, 'prefix changes only when a batch is trimmed (rounds 6, 9, 12)');
-  const allThinking = trimOldThinking([{ role: 'user', content: 'q' }, ...Array.from({ length: 6 }, (_, i) => ({ role: 'assistant', content: null, reasoning: `t${i}` }))]);
-  assert.equal(allThinking[1].content, '', 'an all-thinking reply stays a valid message');
+  const m = [{ role: 'system', content: 'sys' }, { role: 'user', content: 'go' }];
+  for (let i = 0; i < 12; i++) m.push({ role: 'assistant', content: null, reasoning_content: `think ${i}`, tool_calls: [{ id: `c${i}`, type: 'function', function: { name: 'x', arguments: '{}' } }] }, { role: 'tool', tool_call_id: `c${i}`, content: 'ok' });
+  assert.equal(estimateLlmMsgTokens(m[2]) > estimateLlmMsgTokens({ ...m[2], reasoning_content: undefined }), true, 'thinking counts toward the context size (compaction)');
 }
 
 console.log('   Unit tests passed!\n');
