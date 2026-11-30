@@ -8,57 +8,57 @@
 <style>
 /* ---- Pond design tokens (same as the app). Light by default; dark via Pond's theme or the OS. ---- */
 :root {
-  --bg: #f4f4f8; --panel: #ffffff; --panel-2: #ececf2; --border: #dcdce6;
-  --text: #1c1c28; --text-soft: #4a4a5e; --muted: #6e6e82;
-  --accent: #6d4de0; --accent-soft: rgba(109, 77, 224, .12);
-  --ok: #0f9d63; --warn: #d97706; --danger: #d64545; --grid: rgba(28, 28, 40, .07);
-  /* series palette: accent first, then cool → warm; never more than 6 */
-  --c1: #6d4de0; --c2: #22a9d6; --c3: #14a38f; --c4: #e39b16; --c5: #e0609e; --c6: #8e8ea4;
+  --bg: #f5f5f4; --panel: #ffffff; --panel-2: #ecece9; --border: #d4d4d0;
+  --text: #282828; --text-soft: #504945; --muted: #676767;
+  --accent: #1a5c3a; --accent-soft: rgba(26, 92, 58, .12);
+  --ok: #0e9972; --warn: #f7a224; --danger: #ef402c; --grid: rgba(40, 40, 40, .07);
+  /* series palette: dark green first, then amber → red → gray; never more than 6 */
+  --c1: #1a5c3a; --c2: #2d7a4f; --c3: #145c3d; --c4: #f7a224; --c5: #ef402c; --c6: #969696;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f0f14; --panel: #17171f; --panel-2: #1f1f2a; --border: #2a2a36;
-    --text: #ececf4; --text-soft: #c9c9dd; --muted: #8e8ea4;
-    --accent: #8b7cf8; --accent-soft: rgba(139, 124, 248, .16);
-    --ok: #3ddc97; --warn: #f59e0b; --danger: #ff6b6b; --grid: rgba(236, 236, 244, .07);
-    --c1: #8b7cf8; --c2: #3ec6ee; --c3: #2fd1b3; --c4: #f5b03c; --c5: #f07ab6; --c6: #8e8ea4;
+    --bg: #1a1a18; --panel: #242422; --panel-2: #2c2c2a; --border: #3a3a36;
+    --text: #e8e8e4; --text-soft: #c9c9c4; --muted: #8e8e8a;
+    --accent: #4ade80; --accent-soft: rgba(74, 222, 128, .16);
+    --ok: #2fd1b3; --warn: #f5b03c; --danger: #ff6b6b; --grid: rgba(232, 232, 228, .07);
+    --c1: #4ade80; --c2: #2fd1b3; --c3: #22a06b; --c4: #f5b03c; --c5: #ff6b6b; --c6: #8e8e8a;
     color-scheme: dark;
   }
 }
 [data-theme="dark"] {
-  --bg: #0f0f14; --panel: #17171f; --panel-2: #1f1f2a; --border: #2a2a36;
-  --text: #ececf4; --text-soft: #c9c9dd; --muted: #8e8ea4;
-  --accent: #8b7cf8; --accent-soft: rgba(139, 124, 248, .16);
-  --ok: #3ddc97; --warn: #f59e0b; --danger: #ff6b6b; --grid: rgba(236, 236, 244, .07);
-  --c1: #8b7cf8; --c2: #3ec6ee; --c3: #2fd1b3; --c4: #f5b03c; --c5: #f07ab6; --c6: #8e8ea4;
+  --bg: #1a1a18; --panel: #242422; --panel-2: #2c2c2a; --border: #3a3a36;
+  --text: #e8e8e4; --text-soft: #c9c9c4; --muted: #8e8e8a;
+  --accent: #4ade80; --accent-soft: rgba(74, 222, 128, .16);
+  --ok: #2fd1b3; --warn: #f5b03c; --danger: #ff6b6b; --grid: rgba(232, 232, 228, .07);
+  --c1: #4ade80; --c2: #2fd1b3; --c3: #22a06b; --c4: #f5b03c; --c5: #ff6b6b; --c6: #8e8e8a;
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; }
-body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); padding: 16px; font-size: 14px; line-height: 1.45; }
-.dash { max-width: 1100px; margin: 0 auto; display: grid; gap: 12px; }
+body { font-family: 'Iowan Old Style BT', Georgia, serif; background: var(--bg); color: var(--text); padding: 16px; font-size: 14px; line-height: 1.45; }
+.dash { max-width: 1100px; margin: 0 auto; display: grid; gap: 16px; }
 header { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding: 2px 2px 4px; }
-h1 { font-size: 1.15rem; font-weight: 600; letter-spacing: -.01em; }
-.sub { color: var(--muted); font-size: .8rem; }
-.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; min-width: 0; }
-.card h2 { font-size: .78rem; font-weight: 600; color: var(--muted); margin-bottom: 10px; }
+h1 { font-family: 'Iowan Old Style BT', Georgia, serif; font-size: 1.6rem; font-weight: 400; letter-spacing: -.015em; }
+.sub { color: var(--muted); font-size: .8rem; font-family: 'GT America', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 16px 18px; min-width: 0; }
+.card h2 { font-family: 'Iowan Old Style BT', Georgia, serif; font-size: .95rem; font-weight: 400; color: var(--muted); margin-bottom: 10px; letter-spacing: -.01em; }
 .span-2 { grid-column: span 2; } .span-all { grid-column: 1 / -1; }
 @media (max-width: 560px) { .span-2 { grid-column: auto; } body { padding: 10px; } }
-.kpi .v { font-size: 1.7rem; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.15; }
-.kpi .d { font-size: .78rem; margin-top: 3px; color: var(--muted); }
+.kpi .v { font-family: 'Iowan Old Style BT', Georgia, serif; font-size: 1.9rem; font-weight: 400; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.15; }
+.kpi .d { font-size: .78rem; margin-top: 3px; color: var(--muted); font-family: 'GT America', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
 .up { color: var(--ok); } .down { color: var(--danger); } .flat { color: var(--muted); }
 .spark { display: block; width: 100%; height: 34px; margin-top: 8px; }
 .chart { width: 100%; height: 190px; }
 .chart svg, .spark { overflow: visible; }
-.chart text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: .76rem; color: var(--text-soft); margin-top: 8px; }
+.chart text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; font-family: 'GT America', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: .76rem; color: var(--text-soft); margin-top: 8px; font-family: 'GT America', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
 .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
-.pill { display: inline-block; font-size: .7rem; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.pill { display: inline-block; font-size: .7rem; padding: 2px 8px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); font-weight: 500; font-family: 'GT America', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
 .pill.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
 .pill.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
 .pill.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
-table.t { width: 100%; border-collapse: collapse; font-size: .84rem; }
+table.t { width: 100%; border-collapse: collapse; font-size: .84rem; font-family: 'GT America', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
 table.t th { color: var(--muted); font-weight: 600; text-align: left; font-size: .74rem; padding: 0 6px 6px; border-bottom: 1px solid var(--border); }
 table.t td { padding: 7px 6px; border-bottom: 1px solid var(--border); }
 table.t tr:last-child td { border-bottom: 0; }
@@ -76,11 +76,11 @@ table.t tr:last-child td { border-bottom: 0; }
 @keyframes growY { from { transform: scaleY(0); } } @keyframes growX { from { transform: scaleX(0); } }
 .sweep { transform-box: fill-box; transform-origin: center; animation: sweep .9s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes sweep { from { transform: rotate(-90deg) scale(.82); opacity: 0; } }
-.live { display: inline-flex; align-items: center; gap: 6px; font-size: .74rem; color: var(--muted); }
+.live { display: inline-flex; align-items: center; gap: 6px; font-size: .74rem; color: var(--muted); font-family: 'GT America', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
 .live::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); animation: pulse 2s infinite; }
 @keyframes pulse { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } .draw { stroke-dashoffset: 0; } .fade { opacity: var(--o, 1); } }
-.tip { position: fixed; pointer-events: none; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; font-size: .74rem; box-shadow: 0 4px 16px rgba(0,0,0,.12); opacity: 0; transition: opacity .1s; z-index: 9; font-variant-numeric: tabular-nums; }
+.tip { position: fixed; pointer-events: none; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 5px 8px; font-size: .74rem; box-shadow: 0 4px 16px rgba(0,0,0,.12); opacity: 0; transition: opacity .1s; z-index: 9; font-variant-numeric: tabular-nums; font-family: 'GT America', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
 </style>
 </head>
 <body>
