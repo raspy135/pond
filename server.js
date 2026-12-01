@@ -77,6 +77,7 @@ import { synthesizeGoogle, listGoogleVoices, googleTtsConfigured } from './lib/t
 import { ensureThree, threeFile, threeStatus } from './lib/three-loader.js';
 import { webSearch, activeSearchBackend } from './lib/web.js';
 import { detectPython, resolveRunFile } from './lib/python.js';
+import { stopAllJobs } from './lib/jobs.js';
 import { ensureLlmConfig, getPublicLlmConfig, saveLlmConfig, resolveProfile, testLlmProfile, setActiveLlm, defaultChatLlm, normEffort } from './lib/llm-config.js';
 import { listSkills, getSkill, deleteSkill } from './lib/skills.js';
 import { installSkill } from './lib/skill-install.js';
@@ -1398,6 +1399,7 @@ const shutdown = () => {
   shuttingDown = true;
   stopProactiveLoops();
   shutdownMcpServers();
+  stopAllJobs(); // background dev servers etc. end with Pond
   for (const client of sseClients) {
     try { client.end(); } catch { /* ignore */ }
   }

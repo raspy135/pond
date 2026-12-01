@@ -2490,7 +2490,7 @@ async function loadFileRoot() {
   if (!s.fsRoot) return;
   $('#setFsRoot').value = s.fsRoot;
   $('#fsRootResult').textContent = '';
-  const pol = (name) => (s.sentinel?.policies?.[name]) || (name === 'run_python' ? 'ask' : 'allow');
+  const pol = (name) => (s.sentinel?.policies?.[name]) || (['run_python', 'run_powershell', 'run_shell'].includes(name) ? 'ask' : 'allow');
   const how = (v) => (v === 'allow' ? 'without asking' : v === 'deny' ? 'never' : 'after asking you');
   $('#fsRootHint').textContent = `In this folder and below, the AI writes and edits files ${how(pol('write_file'))}; anything else (listing, moving, deleting) goes through Python, which runs ${how(pol('run_python'))}. Pond Share: ${s.shareDir}`;
 }
