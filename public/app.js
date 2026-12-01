@@ -2448,8 +2448,48 @@ function switchHubTab(tabName) {
   $$('#hubTabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tabName));
   $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === tabName));
   if (tabName === 'mcp') { loadMcpDiscovery(); loadSearchSettings(); }
-  if (tabName === 'sentinel') loadFileRoot();
+  if (tabName === 'sentinel') { loadFileRoot(); loadLoginPanel(); }
 }
+
+// ---------- Login (Agent Hub → Sentinel) ----------
+async function loadLoginPanel() {
+  $('#pwResult').textContent = '';
+  const tok = await fetch('/api/auth/token', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  $('#apiTokenField').value = tok.token || '';
+  $('#apiTokenField').type = 'password';
+  $('#apiTokenShowBtn').textContent = 'Show';
+  const s = await fetch('/api/auth/sessions', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  const n = (s.sessions || []).length;
+  $('#sessionsHint').textContent = n ? `Signed in on ${n} device${n === 1 ? '' : 's'} (browsers). A new password signs out every other one.` : '';
+}
+const authPost = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+  .then(async (r) => ({ ok: r.ok, ...(await r.json().catch(() => ({}))) })).catch(() => ({ ok: false, error: 'offline' }));
+$('#pwChangeBtn').addEventListener('click', async () => {
+  const out = $('#pwResult');
+  const r = await authPost('/api/auth/password', { current: $('#pwCurrent').value, next: $('#pwNew').value });
+  out.textContent = r.ok ? 'Password changed — other devices were signed out.' : (r.error || 'Could not change it');
+  if (r.ok) { $('#pwCurrent').value = ''; $('#pwNew').value = ''; loadLoginPanel(); }
+});
+$('#logoutOthersBtn').addEventListener('click', async () => {
+  const r = await authPost('/api/auth/logout-others');
+  $('#pwResult').textContent = r.ok ? `Signed out ${r.signedOut || 0} other device${r.signedOut === 1 ? '' : 's'}.` : (r.error || 'Failed');
+  loadLoginPanel();
+});
+$('#logoutBtn').addEventListener('click', async () => {
+  await authPost('/api/auth/logout');
+  location.href = '/login';
+});
+$('#apiTokenShowBtn').addEventListener('click', () => {
+  const f = $('#apiTokenField');
+  f.type = f.type === 'password' ? 'text' : 'password';
+  $('#apiTokenShowBtn').textContent = f.type === 'password' ? 'Show' : 'Hide';
+});
+$('#apiTokenCopyBtn').addEventListener('click', async () => { if (await copyText($('#apiTokenField').value)) showToast('API token copied'); });
+$('#apiTokenRotateBtn').addEventListener('click', async () => {
+  if (!confirm('Replace the API token? Anything using the old one (webhooks, scripts) stops working until you give it the new one.')) return;
+  const r = await authPost('/api/auth/token/rotate');
+  if (r.token) { $('#apiTokenField').value = r.token; $('#apiTokenField').type = 'text'; $('#apiTokenShowBtn').textContent = 'Hide'; showToast('New API token made'); }
+});
 
 // ---------- Which browser the AI uses (Agent Hub → MCP & API → browser card) ----------
 const BRIDGE_URL = 'https://chromewebstore.google.com/detail/playwright-mcp-bridge/mmlmfjhmonkocbjadbfplnigmagldckm';
@@ -2693,6 +2733,8 @@ async function loadHubData() {
   const policyLabels = {
     send_email: ['mail', 'Send Email'],
     run_python: ['terminal', 'Run Python (also file listing & deleting)'],
+    run_powershell: ['terminal', 'Run PowerShell'],
+    run_shell: ['terminal', 'Run shell (Linux/macOS)'],
     write_file: ['file', 'Write & Edit Files'],
     http_request_write: ['globe', 'External API Write'],
     mcp_tool: ['plug', 'External MCP Tool'],
@@ -2760,6 +2802,7 @@ async function loadHubData() {
     <div><strong>Email Ingest Webhook:</strong> POST ${origin}/api/emails/ingest</div>
     <div><strong>Generic Event Webhook:</strong> POST ${origin}/api/webhooks/&lt;source&gt;</div>
     <div><strong>OpenAI-Compatible Agent API:</strong> POST ${origin}/api/v1/chat/completions</div>
+    <div class="card-meta">All of these need <code>Authorization: Bearer &lt;API token&gt;</code> (Agent Hub → Sentinel → Login). Webhooks and email ingest also take <code>X-Webhook-Secret</code> when WEBHOOK_SECRET is set.</div>
   `;
 
   loadSkillsPanel();

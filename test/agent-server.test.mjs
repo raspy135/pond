@@ -294,6 +294,7 @@ const child = spawn(process.execPath, ['server.js'], {
     OPEN_DOTS_OPENAI_BASE_URL: `http://127.0.0.1:${mockPort}/v1`,
     OPEN_DOTS_OPENAI_API_KEY: 'sk-test-mock-key',
     OPEN_DOTS_MODEL: 'mock-pond',
+    POND_PASSWORD: 'test-password-123',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -323,6 +324,42 @@ try {
   assert.equal(health.ok, true);
   assert.equal(health.version, '0.2.0');
   console.log('   ✓ /api/health OK');
+
+  // Login: the API needs a signed-in browser or the API token
+  assert.equal(health.auth, 'required', 'health hides details until signed in');
+  assert.equal((await fetch(`${base}/api/state`)).status, 401, 'API refuses without login');
+  assert.equal((await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'nope-nope' }) })).status, 401, 'wrong password');
+  const loginRes = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'test-password-123' }) });
+  assert.equal(loginRes.status, 200, 'right password signs in');
+  const setCookie = loginRes.headers.get('set-cookie') || '';
+  assert.match(setCookie, /HttpOnly/, 'session cookie is HttpOnly');
+  assert.match(setCookie, /SameSite=Lax/, 'session cookie is SameSite=Lax');
+  const cookie = setCookie.split(';')[0];
+  assert.equal((await fetch(`${base}/api/state`, { headers: { Cookie: cookie } })).status, 200, 'cookie works');
+  assert.equal((await fetch(`${base}/api/sessions`, { method: 'POST', headers: { Cookie: cookie } })).status, 403, 'a change needs X-Pond-Client');
+  assert.equal((await fetch(`${base}/api/notifications/read`, { method: 'POST', headers: { Cookie: cookie, 'X-Pond-Client': '1', 'Content-Type': 'application/json' }, body: '{}' })).status, 200, 'with the header it works');
+  const apiToken = (await fetch(`${base}/api/auth/token`, { headers: { Cookie: cookie } }).then((r) => r.json())).token;
+  assert.match(apiToken, /^pond_/, 'API token is readable when signed in');
+  assert.equal((await fetch(`${base}/api/auth/token`, { headers: { Authorization: `Bearer ${apiToken}` } })).status, 401, 'the API token cannot read itself');
+  assert.equal((await fetch(`${base}/api/health`, { headers: { Authorization: `Bearer ${apiToken}` } }).then((r) => r.json())).model, 'mock-pond', 'bearer token works');
+  const viaProxy = await fetch(`${base}/share/nothing.txt`, { headers: { 'X-Forwarded-For': '100.64.0.9' }, redirect: 'manual' });
+  assert.equal(viaProxy.status, 302, 'pages through a proxy need login');
+  assert.match(viaProxy.headers.get('location') || '', /^\/login\?next=/);
+  assert.notEqual((await fetch(`${base}/share/nothing.txt`, { redirect: 'manual' })).status, 302, "Pond's own browser opens pages from this computer");
+  const rebindStatus = await new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port: testPort, path: '/share/nothing.txt', headers: { Host: 'evil.example' } }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject));
+  assert.equal(rebindStatus, 302, 'DNS rebinding gets no page');
+  assert.equal((await fetch(`${base}/app/`)).status, 200, 'app shell loads (it asks for login itself)');
+  const shareHop = await fetch(`${base}/share/`, { headers: { Cookie: cookie, 'X-Forwarded-For': '100.64.0.9' }, redirect: 'manual' });
+  assert.equal(shareHop.status, 302, 'a signed-in browser opening Share gets a share key');
+  const keyedUrl = shareHop.headers.get('location') || '';
+  assert.match(keyedUrl, /^\/share\/~[A-Za-z0-9_-]{16,}\/$/);
+  assert.equal((await fetch(`${base}${keyedUrl}`, { headers: { 'X-Forwarded-For': '100.64.0.9' }, redirect: 'manual' })).status, 200, 'the key opens Share without the cookie (sandboxed pages)');
+  assert.equal((await fetch(`${base}/share/~AAAAAAAAAAAAAAAAAAAAAAAA/`, { headers: { 'X-Forwarded-For': '100.64.0.9' }, redirect: 'manual' })).status, 302, 'a wrong key does not');
+  assert.equal((await fetch(`${base}/login`)).status, 200, 'login page loads');
+  // The rest of the suite talks to Pond as an API client.
+  const rawFetch = globalThis.fetch;
+  globalThis.fetch = (u, o = {}) => rawFetch(u, { ...o, headers: { Authorization: `Bearer ${apiToken}`, ...(o.headers || {}) } });
+  console.log('   ✓ Login: password, session cookie, CSRF header, API token, page access');
 
   // Open SSE stream to capture live notifications & alerts
   const sseEvents = [];

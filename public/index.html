@@ -638,6 +638,33 @@
         <!-- Tab 4: Sentinel -->
         <section class="tab-panel" data-panel="sentinel">
           <div class="form-grid" style="margin-bottom:18px;">
+            <div class="section-sub" style="margin:0;">Login</div>
+            <div class="two-col">
+              <label>Current password
+                <input type="password" id="pwCurrent" autocomplete="current-password" />
+              </label>
+              <label>New password
+                <input type="password" id="pwNew" autocomplete="new-password" placeholder="8 or more characters" />
+              </label>
+            </div>
+            <div class="form-actions" style="flex-wrap:wrap;">
+              <button id="pwChangeBtn" type="button" class="btn primary sm">Change password</button>
+              <button id="logoutOthersBtn" type="button" class="btn sm">Sign out other devices</button>
+              <button id="logoutBtn" type="button" class="btn sm">Sign out</button>
+              <span id="pwResult" class="card-meta" style="align-self:center;"></span>
+            </div>
+            <label>API token — for webhooks, email ingest and the OpenAI-compatible API
+              <div class="inline-row">
+                <input type="password" id="apiTokenField" readonly spellcheck="false" autocomplete="off" />
+                <button id="apiTokenShowBtn" type="button" class="btn sm">Show</button>
+                <button id="apiTokenCopyBtn" type="button" class="btn sm">Copy</button>
+                <button id="apiTokenRotateBtn" type="button" class="btn sm">Replace</button>
+              </div>
+              <small class="field-hint">Send it as <code>Authorization: Bearer &lt;token&gt;</code>. Anyone with it can use Pond as you.</small>
+            </label>
+            <small class="field-hint" id="sessionsHint"></small>
+          </div>
+          <div class="form-grid" style="margin-bottom:18px;">
             <div class="section-sub" style="margin:0;">File access</div>
             <label>Folder Pond's file tools can read and write
               <input type="text" id="setFsRoot" placeholder="C:\Users\you\Documents" spellcheck="false" />
@@ -755,6 +782,7 @@
   </div>
 
   <div id="toast" hidden></div>
+  <script src="/auth-client.js"></script>
   <script src="/icons.js"></script>
   <script src="/markdown.js"></script>
   <script src="/mascot.js"></script>

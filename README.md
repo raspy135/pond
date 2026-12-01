@@ -81,7 +81,11 @@ The installer:
 3. finds a local model server (Ollama, LM Studio, vLLM, llama.cpp) or asks for an API endpoint and lets you pick a model,
 4. gets Python 3.9+ if needed and gives Pond its own Python environment (`.venv`) with pandas, matplotlib,
    openpyxl and pypdf — for data, spreadsheets, PDFs and scripts,
-5. starts Pond at **http://localhost:8787** (and adds a desktop shortcut on Windows).
+5. makes your **login password** and shows it once at the end — write it down,
+6. starts Pond at **http://localhost:8787** (and adds a desktop shortcut on Windows).
+
+Sign in with that password. Change it in **Agent Hub (⚙️) → Sentinel → Login**. Forgot it? On the computer running
+Pond: `node scripts/reset-password.mjs` (makes a new one and signs out every device).
 
 ### Connect your model
 
@@ -153,13 +157,12 @@ Then: `systemctl --user restart pond` · `systemctl --user stop pond` · logs: `
 
 </details>
 
-> ⚠️ **Pond has no login.** It can read your email and run code, so keep it on `localhost` or a private network
-> such as Tailscale. Never forward its port to the internet.
+> ⚠️ Pond has a login, but it can read your email and run code — keep it on `localhost` or a private network
+> such as Tailscale anyway. Never forward its port to the internet.
 
 ## Use it on your phone
 
-Pond is an installable web app (PWA). Installing it and push notifications need HTTPS, and Pond has no login —
-so the easiest way is [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve): it gives Pond a real
+Pond is an installable web app (PWA). Installing it and push notifications need HTTPS, so the easiest way is [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve): it gives Pond a real
 HTTPS address that only your own devices can open. No port forwarding, nothing exposed to the internet.
 
 1. Install [Tailscale](https://tailscale.com/download) on the computer that runs Pond and on your phone, and sign in
@@ -172,8 +175,8 @@ HTTPS address that only your own devices can open. No port forwarding, nothing e
 
    The first time, it prints a link to turn on Serve and HTTPS certificates for your tailnet — open it, approve, and
    run the command again. `--bg` keeps it serving in the background; `tailscale serve status` shows the address.
-3. On your phone open `https://<your-pc>.<tailnet>.ts.net:8443`, **Share → Add to Home Screen**, open Pond from the
-   home-screen icon, tap 🔔 → **Allow** → **Test push**.
+3. On your phone open `https://<your-pc>.<tailnet>.ts.net:8443`, sign in, **Share → Add to Home Screen**, open Pond
+   from the home-screen icon, tap 🔔 → **Allow** → **Test push**.
 
 Chats, settings and notifications sync across all devices.
 
@@ -238,9 +241,19 @@ several endpoints, context length, reasoning effort, and `"inputTypes": ["text",
   and the example [`plugins/toks`](plugins/toks).
 - **MCP** — connect any Model Context Protocol server (stdio or HTTP) from Agent Hub → MCP.
 - **API** — OpenAI-compatible `POST /api/v1/chat/completions` and webhooks at `POST /api/webhooks/<source>`.
+  Send `Authorization: Bearer <API token>` (Agent Hub → Sentinel → Login). Webhooks and `POST /api/emails/ingest`
+  also accept `X-Webhook-Secret` when `WEBHOOK_SECRET` is set. Plugin routes (`/plugins/<id>/…`) are open — the
+  plugin checks its own webhook secret.
 
 ## Security model
 
+- **Login** — one owner, one password (scrypt hash in `data/auth.json`). Browsers get an HttpOnly, SameSite=Lax
+  session cookie (180 days); every change also needs an `X-Pond-Client` header, which other sites can't send, so
+  no web page can act through your cookie. Scripts and webhooks use the API token. Wrong passwords slow down after
+  5 tries. Pages Pond makes (`/share/`, `/artifacts/`, `/html/`, `/apps/`) open without login only from the computer
+  running Pond, straight to `localhost` — that's how its own screenshot and browser tools see them.
+  Share pages run sandboxed, so they can't send the cookie: a signed-in browser opens them as `/share/~<key>/…`,
+  a read-only key for the Share folder that changes daily and with every new password.
 - **Sentinel** asks before side effects: sending email, running Python / shell, external MCP tools, saving or installing skills,
   changing the personality, plugin tools that declare side effects. Approvals appear outside the chat, so a prompt
   injection can't fake one.
@@ -249,7 +262,7 @@ several endpoints, context length, reasoning effort, and `"inputTypes": ["text",
   can't call Pond's API.
 - Plugins run inside Pond: they're protected against *breaking* it, not against being malicious. Only install
   plugins you trust; use MCP servers (separate processes) for untrusted tools.
-- Again: **no login** — keep Pond private.
+- Keep Pond private (localhost or Tailscale) anyway: the login protects your data, but Pond can run code.
 
 ## Architecture
 
@@ -262,6 +275,7 @@ lib/
   tools.js           tool registry (email, calendar, web, files, python, skills, artifacts, MCP, plugins)
   proactive.js       heartbeat, briefings, do-not-disturb, email / event / reminder alerts
   sentinel.js        out-of-band approval gate
+  auth.js            login: password, sessions, API token
   email.js · ms365.js · calendar.js · watchers.js · scheduler.js · web.js · python.js · mcp.js
   push.js            Web Push (VAPID + aes128gcm, zero-dependency)
   skills.js          built-in, user and shared (~/.agents/skills) skills

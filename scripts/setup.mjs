@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Pond first-run setup: creates .env and points Pond at a model server.
+// Pond first-run setup: creates .env, makes the login password (shown at the end), and points Pond at a model server.
 //   node scripts/setup.mjs                 interactive (auto-detects local servers)
 //   node scripts/setup.mjs --yes           non-interactive: just make sure .env exists
 //   node scripts/setup.mjs --base-url http://localhost:11434/v1 --model llama3.1 [--api-key KEY] [--location "Tokyo"]
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { migrateBrowserServers, isPlaywrightEntry, playwrightEntry, playwrightBrowser, installBrowserCommand, PLAYWRIGHT_PKG } from '../lib/browser-setup.js';
 import { findBlender, blenderSupported, blenderMcpBin, isBlenderEntry, blenderEntry, installBlenderMcp, BLENDER_ADDON_PAGE } from '../lib/blender-setup.js';
+import { ensureAuth, passwordBanner } from '../lib/auth.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENV = path.join(ROOT, '.env');
@@ -38,6 +39,11 @@ const setEnv = (k, v) => {
   envText = new RegExp(`^#?\\s*${k}=.*$`, 'm').test(envText) ? envText.replace(new RegExp(`^#?\\s*${k}=.*$`, 'm'), line) : `${envText.replace(/\n*$/, '\n')}${line}\n`;
 };
 const save = () => writeFileSync(ENV, envText);
+
+// ---------- login password (first install only) ----------
+// Made now, shown last (whichever way setup ends), so it isn't scrolled away by the steps below.
+const firstPassword = await ensureAuth();
+if (firstPassword) process.on('exit', () => console.log(passwordBanner(firstPassword, { port: Number(getEnv('PORT')) || 8787 })));
 
 // ---------- model server probing ----------
 async function listModels(baseUrl, apiKey) {

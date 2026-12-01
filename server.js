@@ -78,6 +78,11 @@ import { ensureThree, threeFile, threeStatus } from './lib/three-loader.js';
 import { webSearch, activeSearchBackend } from './lib/web.js';
 import { detectPython, resolveRunFile } from './lib/python.js';
 import { stopAllJobs } from './lib/jobs.js';
+import {
+  ensureAuth, passwordBanner, identify, isDirectLocal, login as authLogin, logout as authLogout, logoutOthers,
+  changePassword, rotateApiToken, getApiToken, listSessions, sessionCookie, clientKey, loginBlockedFor, noteLoginResult,
+  shareKey, checkShareKey,
+} from './lib/auth.js';
 import { ensureLlmConfig, getPublicLlmConfig, saveLlmConfig, resolveProfile, testLlmProfile, setActiveLlm, defaultChatLlm, normEffort } from './lib/llm-config.js';
 import { listSkills, getSkill, deleteSkill } from './lib/skills.js';
 import { installSkill } from './lib/skill-install.js';
@@ -259,10 +264,77 @@ async function serveStatic(req, res, pathname) {
   }
 }
 
+// ---------- Login ----------
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+// Paths that show your data. Everything else Pond serves (the app shell, icons, scripts) is the same for everyone.
+const PRIVATE_PATH = /^\/(api|share|html|artifacts|apps|appearance|files)(\/|$)/;
+const PAGE_PATH = /^\/(share|html|artifacts|apps|appearance)(\/|$)/;
+function isPublicRequest(req, pathname) {
+  if (!PRIVATE_PATH.test(pathname)) return true; // app shell, static files, /plugins/<id>/… (plugins check their own webhooks)
+  if (req.method === 'GET' && pathname === '/api/health') return true;
+  if (req.method === 'GET' && /^\/apps\/[A-Za-z0-9_-]+\/icon\.svg$/.test(pathname)) return true; // install icon
+  // Pond's own screenshot browser and the browser tools open Pond pages from this computer.
+  if ((req.method === 'GET' || req.method === 'HEAD') && PAGE_PATH.test(pathname) && isDirectLocal(req)) return true;
+  // Webhooks and email ingest also take the shared secret (WEBHOOK_SECRET), as before.
+  if (req.method === 'POST' && CONFIG.webhookSecret && (/^\/api\/webhooks\/[A-Za-z0-9_.-]+$/.test(pathname) || pathname === '/api/emails/ingest')) {
+    const provided = req.headers['x-webhook-secret'] || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    return provided === CONFIG.webhookSecret;
+  }
+  return false;
+}
+
+async function handleAuthRoute(req, res, pathname, who) {
+  const asSession = who?.kind === 'session';
+  if (req.method === 'GET' && pathname === '/api/auth/status') return sendJson(res, 200, { signedIn: Boolean(who), via: who?.kind || null });
+  if (req.method === 'POST' && pathname === '/api/auth/login') {
+    const key = clientKey(req);
+    const wait = loginBlockedFor(key);
+    if (wait) return sendJson(res, 429, { error: `Too many tries. Wait ${wait} s.` });
+    const body = await readJsonBody(req, 10_000).catch(() => ({}));
+    const s = await authLogin(String(body.password || ''), { ua: req.headers['user-agent'] });
+    noteLoginResult(key, Boolean(s));
+    if (!s) return sendJson(res, 401, { error: 'Wrong password' });
+    res.setHeader('Set-Cookie', sessionCookie(req, CONFIG.port, s.token, s.maxAge));
+    return sendJson(res, 200, { ok: true });
+  }
+  // Everything below changes your login: signed-in browser only (not the API token), with the CSRF header.
+  if (!asSession) return sendJson(res, 401, { error: 'Sign in to Pond first', auth: 'required' });
+  if (req.method !== 'GET' && !req.headers['x-pond-client']) return sendJson(res, 403, { error: 'Missing X-Pond-Client header' });
+  if (req.method === 'POST' && pathname === '/api/auth/logout') {
+    authLogout(who.sessionId);
+    res.setHeader('Set-Cookie', sessionCookie(req, CONFIG.port, '', 0));
+    return sendJson(res, 200, { ok: true });
+  }
+  if (req.method === 'POST' && pathname === '/api/auth/logout-others') return sendJson(res, 200, { ok: true, signedOut: logoutOthers(who.sessionId) });
+  if (req.method === 'POST' && pathname === '/api/auth/password') {
+    const body = await readJsonBody(req, 10_000).catch(() => ({}));
+    const key = clientKey(req);
+    const wait = loginBlockedFor(key);
+    if (wait) return sendJson(res, 429, { error: `Too many tries. Wait ${wait} s.` });
+    try {
+      await changePassword(String(body.current || ''), String(body.next || ''), who.sessionId);
+      noteLoginResult(key, true);
+      await logActivity({ kind: 'security', title: 'Login password changed', detail: 'Other devices were signed out.' }).catch(() => {});
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      if (/Current password/.test(err.message)) noteLoginResult(key, false);
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+  if (req.method === 'GET' && pathname === '/api/auth/token') return sendJson(res, 200, { token: getApiToken() });
+  if (req.method === 'POST' && pathname === '/api/auth/token/rotate') {
+    const token = rotateApiToken();
+    await logActivity({ kind: 'security', title: 'API token replaced', detail: 'The old token no longer works.' }).catch(() => {});
+    return sendJson(res, 200, { token });
+  }
+  if (req.method === 'GET' && pathname === '/api/auth/sessions') return sendJson(res, 200, { sessions: listSessions(who.sessionId) });
+  return sendJson(res, 404, { error: 'Not found' });
+}
+
 // ---------- Server ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const pathname = url.pathname;
+  let pathname = url.pathname;
 
   // CORS for API integrations / OpenAI-compatible clients
   if (pathname.startsWith('/api/')) {
@@ -276,7 +348,35 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    // Health
+    // ---------- Login (lib/auth.js) ----------
+    const who = identify(req, { port: CONFIG.port });
+    if (req.method === 'GET' && pathname === '/login') return serveStatic(req, res, '/login.html');
+    // Pond Share through a share key (lib/auth.js): /share/~<key>/<path> is /share/<path>, read only.
+    const keyed = pathname.match(/^\/share\/~([A-Za-z0-9_-]{16,64})(\/.*)?$/);
+    if (keyed && req.method === 'GET') {
+      if (!checkShareKey(keyed[1])) { res.writeHead(302, { Location: `/login?next=${encodeURIComponent(`/share${keyed[2] || '/'}`)}` }); return res.end(); }
+      return serveShare(req, res, (keyed[2] || '/').slice(1), MIME);
+    }
+    if (pathname.startsWith('/api/auth/')) return handleAuthRoute(req, res, pathname, who);
+    if (!who && !isPublicRequest(req, pathname)) {
+      if (pathname.startsWith('/api/')) return sendJson(res, 401, { error: 'Sign in to Pond first', auth: 'required' });
+      res.writeHead(302, { Location: `/login?next=${encodeURIComponent(req.url)}`, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    // A signed-in browser's cookie rides along on any request to Pond, so a change must also carry a header that
+    // other sites can't add (CORS blocks it): no cross-site request can act as you.
+    if (who?.kind === 'session' && pathname.startsWith('/api/') && !SAFE_METHODS.has(req.method) && !req.headers['x-pond-client']) {
+      return sendJson(res, 403, { error: 'Missing X-Pond-Client header' });
+    }
+
+    // A browser opening a Share page: move it under a share key so what the sandboxed page loads works too.
+    if (who?.kind === 'session' && req.method === 'GET' && /^\/share\/(.*\.html?|.*\/)?$/i.test(pathname)) {
+      const k = shareKey();
+      if (k) { res.writeHead(302, { Location: `/share/~${k}${pathname.slice('/share'.length)}${url.search}`, 'Cache-Control': 'no-store' }); return res.end(); }
+    }
+
+    // Health (details only when signed in)
+    if (req.method === 'GET' && pathname === '/api/health' && !who) return sendJson(res, 200, { ok: true, version: '0.2.0', auth: 'required' });
     if (req.method === 'GET' && pathname === '/api/health') {
       const llm = await resolveProfile();
       return sendJson(res, 200, {
@@ -936,10 +1036,7 @@ const server = http.createServer(async (req, res) => {
     // Inbound Webhooks (external apps -> Pond triage -> browser notification!)
     const webhookMatch = pathname.match(/^\/api\/webhooks\/([A-Za-z0-9_.-]+)$/);
     if (req.method === 'POST' && webhookMatch) {
-      if (CONFIG.webhookSecret) {
-        const provided = req.headers['x-webhook-secret'] || (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-        if (provided !== CONFIG.webhookSecret) return sendJson(res, 401, { error: 'Invalid webhook secret' });
-      }
+      // Signed in, the API token, or WEBHOOK_SECRET — checked above (isPublicRequest).
       const payload = await readJsonBody(req);
       const resHook = await handleWebhookEvent(webhookMatch[1], payload);
       return sendJson(res, 200, { ok: true, ...resHook });
@@ -1365,6 +1462,9 @@ const server = http.createServer(async (req, res) => {
 
 // ---------- Boot ----------
 await ensureData();
+// First start without a password (installs from before login existed): make one and show it here once.
+const newPassword = await ensureAuth();
+if (newPassword) console.log(passwordBanner(newPassword, { port: CONFIG.port }));
 await loadRuntimeSettings();
 await ensureLlmConfig();
 await migrateLegacyConversation();
@@ -1385,6 +1485,7 @@ server.listen(CONFIG.port, () => {
   console.log(`    Proactive: ${CONFIG.proactive.enabled ? `${CONFIG.proactive.aggressiveness.toUpperCase()} (every ${CONFIG.proactive.intervalMin}m, min gap ${CONFIG.proactive.minGapMin}m)` : 'off'}`);
   console.log(`    Email:     ${isEmailConfigured() ? `IMAP ${CONFIG.email.imapUser}@${CONFIG.email.imapHost} (every ${CONFIG.email.pollIntervalMin}m)` : 'not configured (set in UI Settings or .env; webhook ingest ready)'}`);
   console.log(`    Sentinel:  ${CONFIG.sentinel.enabled ? 'active (out-of-band approval gate)' : 'off'}`);
+  console.log(`    Login:     password required (forgot it? node scripts/reset-password.mjs)`);
   console.log(`    File root: ${CONFIG.fsRoot}`);
   console.log(`    Pond Share: ${CONFIG.shareDir}  →  /share/\n`);
   ensureShareDir();

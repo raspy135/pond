@@ -1,6 +1,6 @@
 // Pond service worker — app-shell caching, network-first for API, rich desktop/PWA notifications.
-const CACHE = 'pond-shell-v118';
-const SHELL = ['/app/', '/index.html', '/styles.css', '/icons.js', '/app.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/markdown.js', '/mascot.js', '/voice.js'];
+const CACHE = 'pond-shell-v119';
+const SHELL = ['/app/', '/index.html', '/auth-client.js', '/styles.css', '/icons.js', '/app.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/markdown.js', '/mascot.js', '/voice.js'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -17,7 +17,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/artifacts/') || url.pathname.startsWith('/files/') || url.pathname.startsWith('/share/') || url.pathname.startsWith('/html/') || url.pathname.startsWith('/apps/') || url.pathname === '/') return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/artifacts/') || url.pathname.startsWith('/files/') || url.pathname.startsWith('/share/') || url.pathname.startsWith('/html/') || url.pathname.startsWith('/apps/') || url.pathname === '/' || url.pathname === '/login') return;
   if (event.request.method !== 'GET') return;
 
   event.respondWith(
@@ -90,7 +90,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
     const sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
     await fetch('/api/push/subscribe', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Pond-Client': '1' },
       body: JSON.stringify({ subscription: sub.toJSON(), oldEndpoint: event.oldSubscription?.endpoint || null }),
     });
   })().catch(() => {}));
