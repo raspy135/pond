@@ -9,9 +9,13 @@ import { fileURLToPath } from 'node:url';
 import { setPassword, generatePassword, passwordBanner } from '../lib/auth.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-let port = 8787;
-try { port = Number(readFileSync(path.join(ROOT, '.env'), 'utf8').match(/^PORT=(\d+)/m)?.[1]) || 8787; } catch { /* no .env */ }
+let port = 8787, lang = 'en';
+try {
+  const env = readFileSync(path.join(ROOT, '.env'), 'utf8');
+  port = Number(env.match(/^PORT=(\d+)/m)?.[1]) || 8787;
+  lang = /^POND_LANG=ja/m.test(env) ? 'ja' : 'en';
+} catch { /* no .env */ }
 
 const pw = generatePassword();
 await setPassword(pw);
-console.log(passwordBanner(pw, { port }));
+console.log(passwordBanner(pw, { port, lang }));

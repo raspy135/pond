@@ -51,6 +51,7 @@ machine, with your model. One Node.js process serves a web app you can install o
   [Write your first plugin in 5 minutes →](docs/plugins.md#your-first-plugin-5-minutes)
 - **Personality** — default, casual, concise, playful, or write your own.
 - **Appearance** — a cute ink-slime mascot with moods and color themes, or upload your own avatar.
+- **English or Japanese (日本語)** — the installer picks your system language; switch any time in Agent Hub → Appearance.
 
 **Built for local models**
 - Prompts are kept byte-stable between turns *and across chats* (static system prompt + tools first, per-chat
@@ -83,6 +84,8 @@ The installer:
    openpyxl and pypdf — for data, spreadsheets, PDFs and scripts,
 5. makes your **login password** and shows it once at the end — write it down,
 6. starts Pond at **http://localhost:8787** (and adds a desktop shortcut on Windows).
+
+On a Japanese system the installer, the app and Pond's own messages are in Japanese (`POND_LANG=ja`).
 
 Sign in with that password. Change it in **Agent Hub (⚙️) → Sentinel → Login**. Forgot it? On the computer running
 Pond: `node scripts/reset-password.mjs` (makes a new one and signs out every device).
@@ -199,6 +202,7 @@ Most settings live in **Agent Hub** (⚙️ in the app). The basics are in `.env
 | `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `MODEL` | Model endpoint (any OpenAI-compatible server). Local servers accept any key. |
 | `PORT` | Web UI port (default 8787) |
 | `USER_LOCATION` | Your city, for local suggestions |
+| `POND_LANG` | `en` · `ja` — app language and the language Pond writes in (the installer sets it from your system) |
 | `PROACTIVE_AGGRESSIVENESS` | `low` · `medium` · `high` · `aggressive` |
 | `PROACTIVE_DND_HOURS` | Stay quiet unless something is actionable within N hours of the last check-in (default 4) |
 | `MAX_TOOL_ROUNDS` | Max tool calls per reply (default 100) |

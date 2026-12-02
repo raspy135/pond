@@ -250,7 +250,11 @@ async function serveStatic(req, res, pathname) {
     return res.end('Forbidden');
   }
   try {
-    const data = await readFile(filePath);
+    let data = await readFile(filePath);
+    // Pages carry the UI language (Agent Hub → Appearance); public/i18n.js translates them from it.
+    if ((rel === '/index.html' || rel === '/login.html') && CONFIG.language !== 'en') {
+      data = Buffer.from(data.toString('utf8').replace('<html lang="en">', `<html lang="${CONFIG.language}">`));
+    }
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
       'Cache-Control': rel.startsWith('/vendor/') ? 'public, max-age=86400' : 'no-cache',
@@ -1464,7 +1468,7 @@ const server = http.createServer(async (req, res) => {
 await ensureData();
 // First start without a password (installs from before login existed): make one and show it here once.
 const newPassword = await ensureAuth();
-if (newPassword) console.log(passwordBanner(newPassword, { port: CONFIG.port }));
+if (newPassword) console.log(passwordBanner(newPassword, { port: CONFIG.port, lang: CONFIG.language }));
 await loadRuntimeSettings();
 await ensureLlmConfig();
 await migrateLegacyConversation();

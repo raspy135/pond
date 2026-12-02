@@ -987,3 +987,7 @@ body.is-subagent #composer, body.is-subagent #attachStrip { display: none !impor
 .email-view-actions { padding: 10px 18px; border-top: 1px solid var(--border); }
 html[data-look="plate"] .side-search { border-radius: 4px; background: transparent; }
 html[data-look="plate"] .search-item mark { background: var(--text); color: var(--bg); }
+
+/* Japanese UI (public/i18n.js): no slanted kana/kanji outside chat replies, and buttons don't break mid-word */
+html[lang="ja"] body *:not(.msg-body, .msg-body *) { font-style: normal !important; } /* beats the Plate look's italic asides */
+html[lang="ja"] .btn, html[lang="ja"] .link-btn { white-space: nowrap; }

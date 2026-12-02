@@ -8,6 +8,18 @@
   $Repo   = if ($env:POND_REPO)   { $env:POND_REPO }   else { 'raspy135/pond' }
   $Branch = if ($env:POND_BRANCH) { $env:POND_BRANCH } else { 'main' }
   $Dir    = if ($env:POND_HOME)   { $env:POND_HOME }   else { Join-Path $HOME 'pond' }
+  # Language for these messages and for Pond itself: POND_LANG, else what an earlier install chose, else Windows' language.
+  $Lang = $env:POND_LANG
+  $envFile = Join-Path $Dir '.env'
+  if (-not $Lang -and (Test-Path $envFile)) {
+    $m = Select-String -Path $envFile -Pattern '^POND_LANG=(\w+)' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($m) { $Lang = $m.Matches[0].Groups[1].Value }
+  }
+  if (-not $Lang) { $Lang = if ((Get-UICulture).Name -like 'ja*' -or (Get-Culture).Name -like 'ja*') { 'ja' } else { 'en' } }
+  $Ja = $Lang -like 'ja*'
+  $env:POND_LANG = if ($Ja) { 'ja' } else { 'en' }  # setup.mjs saves it to .env
+  # Japanese text is kept as \u escapes so this file stays ASCII (PowerShell 5.1 misreads BOM-less UTF-8 files).
+  function T($en, $ja) { $s = if ($Ja) { [regex]::Unescape($ja) } else { $en }; if ($args.Count) { $s -f $args } else { $s } }
   function Say($m)  { Write-Host "[pond] $m" -ForegroundColor Cyan }
   function Fail($m) { Write-Host "[pond] $m" -ForegroundColor Red; throw $m }  # throw (not exit) so `| iex` doesn't close the window
   function NodeOk { try { $v = & node -p "process.versions.node.split('.')[0]" 2>$null; return ([int]$v -ge 18) } catch { return $false } }
@@ -22,42 +34,42 @@
   # 1) Node.js 18+
   if (-not (NodeOk)) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
-      Say 'Installing Node.js LTS with winget...'
+      Say (T 'Installing Node.js LTS with winget...' 'winget \u3067 Node.js LTS \u3092\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u4e2d...')
       winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements --silent | Out-Host
       $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
     }
-    if (-not (NodeOk)) { Fail 'Node.js 18+ is required - install it from https://nodejs.org and run this again.' }
+    if (-not (NodeOk)) { Fail (T 'Node.js 18+ is required - install it from https://nodejs.org and run this again.' 'Node.js 18 \u4ee5\u4e0a\u304c\u5fc5\u8981\u3067\u3059\u3002https://nodejs.org \u304b\u3089\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u3057\u3066\u3001\u3082\u3046\u4e00\u5ea6\u5b9f\u884c\u3057\u3066\u304f\u3060\u3055\u3044\u3002') }
   }
-  Say "Using Node $(node -v)"
+  Say (T 'Using Node {0}' '\u4f7f\u7528\u3059\u308b Node: {0}' $(node -v))
 
   # 1b) Python 3.9+ (required: data, spreadsheets, PDFs, scripts)
   if (-not (PyOk)) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
-      Say 'Installing Python 3.12 with winget...'
+      Say (T 'Installing Python 3.12 with winget...' 'winget \u3067 Python 3.12 \u3092\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u4e2d...')
       winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements --silent | Out-Host
       $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
     }
-    if (-not (PyOk)) { Fail 'Python 3.9+ is required - install it from https://www.python.org/downloads/ (tick "Add to PATH") and run this again.' }
+    if (-not (PyOk)) { Fail (T 'Python 3.9+ is required - install it from https://www.python.org/downloads/ (tick "Add to PATH") and run this again.' 'Python 3.9 \u4ee5\u4e0a\u304c\u5fc5\u8981\u3067\u3059\u3002https://www.python.org/downloads/ \u304b\u3089\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u3057\u3066\uff08\u300cAdd to PATH\u300d\u306b\u30c1\u30a7\u30c3\u30af\uff09\u3001\u3082\u3046\u4e00\u5ea6\u5b9f\u884c\u3057\u3066\u304f\u3060\u3055\u3044\u3002') }
   }
 
   # 2) Download or update Pond (keeps .env and data\)
   $git = Get-Command git -ErrorAction SilentlyContinue
   if ($env:POND_SOURCE_DIR) {
-    Say "Copying from $($env:POND_SOURCE_DIR)..."
+    Say (T 'Copying from {0}...' '\u30b3\u30d4\u30fc\u4e2d: {0}...' $env:POND_SOURCE_DIR)
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
     Get-ChildItem -LiteralPath $env:POND_SOURCE_DIR -Force |
       Where-Object { $_.Name -notin @('data', '.env', '.git', 'node_modules', '.venv') -and $_.Name -notlike '.backup*' } |
       Copy-Item -Destination $Dir -Recurse -Force
   } elseif ($git -and (Test-Path (Join-Path $Dir '.git'))) {
-    Say "Updating $Dir..."
+    Say (T 'Updating {0}...' '\u66f4\u65b0\u4e2d: {0}...' $Dir)
     git -C $Dir pull --ff-only
-    if ($LASTEXITCODE -ne 0) { Fail 'git pull failed (local changes?). Fix them or delete the folder and re-run.' }
+    if ($LASTEXITCODE -ne 0) { Fail (T 'git pull failed (local changes?). Fix them or delete the folder and re-run.' 'git pull \u306b\u5931\u6557\u3057\u307e\u3057\u305f\uff08\u30ed\u30fc\u30ab\u30eb\u306e\u5909\u66f4\u304c\u3042\u308b\u304b\u3082\u3057\u308c\u307e\u305b\u3093\uff09\u3002\u76f4\u3059\u304b\u3001\u30d5\u30a9\u30eb\u30c0\u3092\u524a\u9664\u3057\u3066\u3082\u3046\u4e00\u5ea6\u5b9f\u884c\u3057\u3066\u304f\u3060\u3055\u3044\u3002') }
   } elseif ($git -and -not (Test-Path $Dir)) {
-    Say "Downloading Pond to $Dir..."
+    Say (T 'Downloading Pond to {0}...' 'Pond \u3092\u30c0\u30a6\u30f3\u30ed\u30fc\u30c9\u4e2d: {0}...' $Dir)
     git clone --depth 1 -b $Branch "https://github.com/$Repo.git" $Dir
-    if ($LASTEXITCODE -ne 0) { Fail 'git clone failed.' }
+    if ($LASTEXITCODE -ne 0) { Fail (T 'git clone failed.' 'git clone \u306b\u5931\u6557\u3057\u307e\u3057\u305f\u3002') }
   } else {
-    Say "Downloading Pond to $Dir..."
+    Say (T 'Downloading Pond to {0}...' 'Pond \u3092\u30c0\u30a6\u30f3\u30ed\u30fc\u30c9\u4e2d: {0}...' $Dir)
     $tmp = Join-Path $env:TEMP ("pond-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null
     $zip = Join-Path $tmp 'pond.zip'
@@ -85,7 +97,7 @@
       $ico = Join-Path $Dir 'public\icons\pond.ico'
       if (Test-Path $ico) { $lnk.IconLocation = $ico }
       $lnk.Save()
-      Say 'Added a "Pond" shortcut to your desktop.'
+      Say (T 'Added a "Pond" shortcut to your desktop.' '\u30c7\u30b9\u30af\u30c8\u30c3\u30d7\u306b\u300cPond\u300d\u306e\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8\u3092\u4f5c\u308a\u307e\u3057\u305f\u3002')
     }
   } catch { }
 
@@ -96,11 +108,11 @@
   $running = $false
   try { $running = [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) } catch { }
   if ($running) {
-    Say "Pond is already running on port $port - restart it (rebuild.bat) to load this version."
+    Say (T 'Pond is already running on port {0} - restart it (rebuild.bat) to load this version.' 'Pond \u306f\u30dd\u30fc\u30c8 {0} \u3067\u8d77\u52d5\u4e2d\u3067\u3059\u3002\u3053\u306e\u7248\u3092\u8aad\u307f\u8fbc\u3080\u306b\u306f\u518d\u8d77\u52d5\uff08rebuild.bat\uff09\u3057\u3066\u304f\u3060\u3055\u3044\u3002' $port)
   } elseif ($env:POND_NO_START) {
-    Say "Installed. Start it with the desktop shortcut or $Dir\start.bat"
+    Say (T 'Installed. Start it with the desktop shortcut or {0}\start.bat' '\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u5b8c\u4e86\u3002\u30c7\u30b9\u30af\u30c8\u30c3\u30d7\u306e\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8\u304b {0}\start.bat \u3067\u8d77\u52d5\u3057\u307e\u3059\u3002' $Dir)
   } else {
-    Say "Installed in $Dir - starting Pond..."
+    Say (T 'Installed in {0} - starting Pond...' '{0} \u306b\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u3057\u307e\u3057\u305f\u3002Pond \u3092\u8d77\u52d5\u3057\u307e\u3059...' $Dir)
     Start-Process -FilePath (Join-Path $Dir 'start.bat') -WorkingDirectory $Dir
   }
 }

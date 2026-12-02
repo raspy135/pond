@@ -22,3 +22,6 @@
 
 ## Style
 - Zero npm dependencies (Node 18+ built-ins only).
+- UI text is written in English and translated by that English text (`public/i18n.js`). When you add or change
+  text in the app, add or update its Japanese in `public/i18n-ja.js` (`{0}` for values). Installer and setup
+  messages carry both languages inline.

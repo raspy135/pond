@@ -14,46 +14,59 @@ main() {
   py_ok() { command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null; }
   venv_ok() { python3 -m venv --help >/dev/null 2>&1 && python3 -c 'import ensurepip' >/dev/null 2>&1; }
 
+  # Language for these messages and for Pond itself: POND_LANG, else what an earlier install chose, else the OS.
+  local pick="${POND_LANG:-}"
+  [ -z "$pick" ] && [ -f "$DIR/.env" ] && pick="$(grep -E '^POND_LANG=' "$DIR/.env" 2>/dev/null | head -1 | cut -d= -f2)"
+  if [ -z "$pick" ]; then
+    pick="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+    if [ "$(uname)" = "Darwin" ]; then
+      local mac; mac="$(defaults read -g AppleLanguages 2>/dev/null | sed -n '2p' | tr -d ' ",')"
+      [ -n "$mac" ] && pick="$mac"
+    fi
+  fi
+  case "$pick" in ja*) export POND_LANG=ja ;; *) export POND_LANG=en ;; esac
+  t() { if [ "$POND_LANG" = ja ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+
   # 1) Node.js 18+
   if ! node_ok; then
     if [ "$(uname)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then
-      say "Installing Node.js with Homebrew…"; brew install node
+      say "$(t "Installing Node.js with Homebrew…" "Homebrew で Node.js をインストール中…")"; brew install node
     else
-      say "Installing Node.js LTS with nvm (no sudo needed)…"
+      say "$(t "Installing Node.js LTS with nvm (no sudo needed)…" "nvm で Node.js LTS をインストール中（sudo は不要）…")"
       export NVM_DIR="$HOME/.nvm"
       [ -s "$NVM_DIR/nvm.sh" ] || curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
       # shellcheck disable=SC1091
       . "$NVM_DIR/nvm.sh"; nvm install --lts >/dev/null; nvm use --lts >/dev/null
     fi
-    node_ok || fail "Node.js 18+ is required — install it from https://nodejs.org and run this again."
+    node_ok || fail "$(t "Node.js 18+ is required — install it from https://nodejs.org and run this again." "Node.js 18 以上が必要です。https://nodejs.org からインストールして、もう一度実行してください。")"
   fi
-  say "Using Node $(node -v)"
+  say "$(t "Using Node" "使用する Node:") $(node -v)"
 
   # 1b) Python 3.9+ with venv (required: data, spreadsheets, PDFs, scripts)
   if ! py_ok || { [ "$(uname)" != "Darwin" ] && ! venv_ok; }; then
     if [ "$(uname)" = "Darwin" ]; then
-      command -v brew >/dev/null 2>&1 && { say "Installing Python with Homebrew…"; brew install python; }
+      command -v brew >/dev/null 2>&1 && { say "$(t "Installing Python with Homebrew…" "Homebrew で Python をインストール中…")"; brew install python; }
     elif command -v apt-get >/dev/null 2>&1; then
-      say "Installing Python (asks for your password)…"; sudo apt-get update -qq && sudo apt-get install -y python3 python3-venv python3-pip
+      say "$(t "Installing Python (asks for your password)…" "Python をインストール中（パスワードを聞かれます）…")"; sudo apt-get update -qq && sudo apt-get install -y python3 python3-venv python3-pip
     elif command -v dnf >/dev/null 2>&1; then
-      say "Installing Python (asks for your password)…"; sudo dnf install -y python3 python3-pip
+      say "$(t "Installing Python (asks for your password)…" "Python をインストール中（パスワードを聞かれます）…")"; sudo dnf install -y python3 python3-pip
     elif command -v pacman >/dev/null 2>&1; then
-      say "Installing Python (asks for your password)…"; sudo pacman -S --needed --noconfirm python python-pip
+      say "$(t "Installing Python (asks for your password)…" "Python をインストール中（パスワードを聞かれます）…")"; sudo pacman -S --needed --noconfirm python python-pip
     fi
-    py_ok || fail "Python 3.9+ is required — install it (https://www.python.org/downloads/) and run this again."
+    py_ok || fail "$(t "Python 3.9+ is required — install it (https://www.python.org/downloads/) and run this again." "Python 3.9 以上が必要です。https://www.python.org/downloads/ からインストールして、もう一度実行してください。")"
   fi
-  say "Using $(python3 --version)"
+  say "$(t "Using" "使用する Python:") $(python3 --version)"
 
   # 2) Download or update Pond (keeps .env and data/)
   if [ -n "${POND_SOURCE_DIR:-}" ]; then
-    say "Copying from $POND_SOURCE_DIR…"; mkdir -p "$DIR"
+    say "$(t "Copying from" "コピー元:") $POND_SOURCE_DIR…"; mkdir -p "$DIR"
     (cd "$POND_SOURCE_DIR" && tar --exclude=./data --exclude=./.env --exclude=./.git --exclude=./node_modules --exclude=./.venv --exclude='./.backup*' -cf - .) | (cd "$DIR" && tar -xf -)
   elif command -v git >/dev/null 2>&1 && [ -d "$DIR/.git" ]; then
-    say "Updating $DIR…"; git -C "$DIR" pull --ff-only
+    say "$(t "Updating" "更新中:") $DIR…"; git -C "$DIR" pull --ff-only
   elif command -v git >/dev/null 2>&1 && [ ! -e "$DIR" ]; then
-    say "Downloading Pond to $DIR…"; git clone --depth 1 -b "$BRANCH" "https://github.com/$REPO.git" "$DIR"
+    say "$(t "Downloading Pond to" "Pond をダウンロード中:") $DIR…"; git clone --depth 1 -b "$BRANCH" "https://github.com/$REPO.git" "$DIR"
   else
-    say "Downloading Pond to $DIR…"; mkdir -p "$DIR"
+    say "$(t "Downloading Pond to" "Pond をダウンロード中:") $DIR…"; mkdir -p "$DIR"
     curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" | tar -xz --strip-components=1 -C "$DIR"
   fi
   cd "$DIR"
@@ -69,11 +82,11 @@ main() {
   # 4) Start
   local PORT; PORT="$(grep -E '^PORT=' .env 2>/dev/null | head -1 | cut -d= -f2 | sed 's/#.*//; s/[[:space:]]//g')"; PORT="${PORT:-8787}"
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
-    say "Pond is already running on port $PORT — restart it to load this version."
+    say "$(t "Pond is already running on port $PORT — restart it to load this version." "Pond はポート $PORT で起動中です。この版を読み込むには再起動してください。")"
   elif [ -n "${POND_NO_START:-}" ]; then
-    say "Installed. Start it with: $DIR/start.sh"
+    say "$(t "Installed. Start it with:" "インストール完了。起動するには:") $DIR/start.sh"
   else
-    say "Installed in $DIR — next time just run: $DIR/start.sh"
+    say "$(t "Installed in $DIR — next time just run:" "$DIR にインストールしました。次回からはこれだけで起動します:") $DIR/start.sh"
     exec bash ./start.sh
   fi
 }

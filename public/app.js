@@ -568,7 +568,7 @@ async function loadVoicePanel() {
     });
   });
   el.querySelector('[data-act="test"]')?.addEventListener('click', () => {
-    V.speak(/^ja/i.test(navigator.language) || /^ja/i.test(s.sttLang || '') ? 'こんにちは、Pondです。この声で返事を読み上げます。' : "Hi, I'm Pond. This is how I'll read my replies.");
+    V.speak(/^ja/i.test(window.POND_LANG || '') || /^ja/i.test(navigator.language) || /^ja/i.test(s.sttLang || '') ? 'こんにちは、Pondです。この声で返事を読み上げます。' : "Hi, I'm Pond. This is how I'll read my replies.");
   });
 }
 window.PondVoice?.onVoicesChanged(() => { if (!$('#hubModal').hidden) loadVoicePanel(); });
@@ -2885,6 +2885,17 @@ async function loadPersonaPanel() {
   preview();
 }
 
+// ---------- Language (Agent Hub → Appearance) ----------
+// One setting for the whole server: every device, and the language Pond writes its own messages in.
+document.querySelectorAll('.lang-opt').forEach((b) => b.classList.toggle('primary', b.dataset.lang === (window.POND_LANG || 'en')));
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('.lang-opt');
+  if (!b || b.dataset.lang === (window.POND_LANG || 'en')) return;
+  b.disabled = true;
+  await fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: b.dataset.lang }) }).catch(() => {});
+  location.reload();
+});
+
 // ---------- Appearance tab (mascot color) ----------
 async function loadAppearancePanel() {
   const el = $('#hubAppearance');
@@ -3602,9 +3613,11 @@ async function switchSession(id) {
 }
 
 function showGreeting() {
+  // A chat message, which public/i18n.js leaves alone, so it is translated here.
+  const t = window.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m, i) => a[i] ?? m));
   renderAssistantBody(
     addMessage('assistant', ''),
-    `Hi, I'm **${assistantName}** — your proactive personal AI assistant.\n\nI watch your inbox for important emails, manage your agenda & things to do, send instant browser notifications, and proactively suggest events and plans for your day. Open **Agent Hub** in the top-right to connect your email or calendar, or just tell me what's on your mind.`
+    t("Hi, I'm **{0}** — your proactive personal AI assistant.\n\nI watch your inbox for important emails, manage your agenda & things to do, send instant browser notifications, and proactively suggest events and plans for your day. Open **Agent Hub** in the top-right to connect your email or calendar, or just tell me what's on your mind.", assistantName)
   );
 }
 

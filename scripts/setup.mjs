@@ -3,6 +3,7 @@
 //   node scripts/setup.mjs                 interactive (auto-detects local servers)
 //   node scripts/setup.mjs --yes           non-interactive: just make sure .env exists
 //   node scripts/setup.mjs --base-url http://localhost:11434/v1 --model llama3.1 [--api-key KEY] [--location "Tokyo"]
+//   --lang ja|en   language for setup, the app and Pond's own messages (default: POND_LANG, else the OS language)
 import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
@@ -27,10 +28,10 @@ for (let i = 2; i < process.argv.length; i++) {
 }
 
 // ---------- .env helpers (keep comments and order, replace or append keys) ----------
-if (!existsSync(ENV)) {
+const createdEnv = !existsSync(ENV);
+if (createdEnv) {
   if (existsSync(EXAMPLE)) copyFileSync(EXAMPLE, ENV);
   else writeFileSync(ENV, 'OPENAI_API_KEY=\nOPENAI_BASE_URL=https://api.openai.com/v1\nMODEL=gpt-4o-mini\nPORT=8787\n');
-  console.log(C.g('✓ Created .env'));
 }
 let envText = readFileSync(ENV, 'utf8');
 const getEnv = (k) => envText.match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1]?.replace(/\s+#.*$/, '').trim() ?? '';
@@ -40,10 +41,20 @@ const setEnv = (k, v) => {
 };
 const save = () => writeFileSync(ENV, envText);
 
+// ---------- language: --lang, else POND_LANG (the installer passes it), else what .env has, else the OS ----------
+// Sets the app's language and the language Pond writes its own messages in (Agent Hub → Appearance changes it later).
+const pickLang = (v) => (/^ja/i.test(v || '') ? 'ja' : /^en/i.test(v || '') ? 'en' : '');
+const osLang = () => pickLang([process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG].find((v) => v && !/^(C|POSIX)\b/.test(v)))
+  || pickLang(Intl.DateTimeFormat().resolvedOptions().locale) || 'en';
+const LANG = pickLang(typeof args.lang === 'string' ? args.lang : '') || pickLang(process.env.POND_LANG) || pickLang(getEnv('POND_LANG')) || osLang();
+if (getEnv('POND_LANG') !== LANG) { setEnv('POND_LANG', LANG); save(); }
+const L = (en, ja) => (LANG === 'ja' ? ja : en);
+if (createdEnv) console.log(C.g(L('✓ Created .env', '✓ .env を作成しました')));
+
 // ---------- login password (first install only) ----------
 // Made now, shown last (whichever way setup ends), so it isn't scrolled away by the steps below.
 const firstPassword = await ensureAuth();
-if (firstPassword) process.on('exit', () => console.log(passwordBanner(firstPassword, { port: Number(getEnv('PORT')) || 8787 })));
+if (firstPassword) process.on('exit', () => console.log(passwordBanner(firstPassword, { port: Number(getEnv('PORT')) || 8787, lang: LANG })));
 
 // ---------- model server probing ----------
 async function listModels(baseUrl, apiKey) {
@@ -75,7 +86,7 @@ function applyConfig({ baseUrl, apiKey, model, location }) {
 const interactive = !args.yes && (process.stdin.isTTY || args.interactive);
 if (args['base-url'] || args.model || args['api-key'] || args.location) {
   applyConfig({ baseUrl: args['base-url'], apiKey: args['api-key'] ?? (args['base-url'] ? '' : undefined), model: args.model, location: args.location });
-  console.log(C.g('✓ Saved model settings to .env'));
+  console.log(C.g(L('✓ Saved model settings to .env', '✓ モデルの設定を .env に保存しました')));
 }
 // ---------- Python (required): Pond's own environment in .venv with a data toolkit ----------
 const PY_KIT = ['pandas', 'matplotlib', 'openpyxl', 'pypdf'];
@@ -98,31 +109,30 @@ function findPython() {
 async function ensurePython() {
   const py = findPython();
   if (!py) {
-    console.log(`\n${C.y('Python 3.9+ was not found.')} Pond needs it to analyze data, read spreadsheets and PDFs, and run scripts.`);
-    console.log(C.d(process.platform === 'win32' ? '  Install it with: winget install -e --id Python.Python.3.12   then run setup again.'
-      : process.platform === 'darwin' ? '  Install it with: brew install python   then run setup again.'
-      : '  Install it with your package manager, e.g.: sudo apt install python3 python3-venv   then run setup again.'));
+    console.log(`\n${C.y(L('Python 3.9+ was not found.', 'Python 3.9 以上が見つかりません。'))} ${L('Pond needs it to analyze data, read spreadsheets and PDFs, and run scripts.', 'Pond はデータ分析、スプレッドシートや PDF の読み込み、スクリプトの実行に使います。')}`);
+    const cmd = process.platform === 'win32' ? 'winget install -e --id Python.Python.3.12' : process.platform === 'darwin' ? 'brew install python' : 'sudo apt install python3 python3-venv';
+    console.log(C.d(L(`  Install it with: ${cmd}   then run setup again.`, `  インストール方法： ${cmd}   そのあと、もう一度セットアップを実行してください。`)));
     return false;
   }
   if (!existsSync(VENV_PY)) {
-    process.stdout.write(C.d(`Creating Pond's Python environment (.venv) with Python ${py.version}… `));
+    process.stdout.write(C.d(L(`Creating Pond's Python environment (.venv) with Python ${py.version}… `, `Pond 用の Python 環境（.venv）を Python ${py.version} で作成中… `)));
     const r = runPy(py.bin, [...py.pre, '-m', 'venv', VENV], { timeout: 180000 });
     if (r.status !== 0 || !existsSync(VENV_PY)) {
-      console.log(C.y('failed'));
+      console.log(C.y(L('failed', '失敗')));
       console.log(C.d(`  ${String(r.stderr || r.stdout || '').trim().split('\n').slice(-2).join(' ')}`));
-      if (process.platform === 'linux') console.log(C.d('  On Debian/Ubuntu: sudo apt install python3-venv   then run setup again.'));
-      console.log(C.d(`  Pond will use the system Python (${py.version}) for now.`));
+      if (process.platform === 'linux') console.log(C.d(L('  On Debian/Ubuntu: sudo apt install python3-venv   then run setup again.', '  Debian/Ubuntu の場合： sudo apt install python3-venv   そのあと、もう一度セットアップを実行してください。')));
+      console.log(C.d(L(`  Pond will use the system Python (${py.version}) for now.`, `  今はシステムの Python（${py.version}）を使います。`)));
       return true;
     }
-    console.log(C.g('done'));
+    console.log(C.g(L('done', '完了')));
   }
   const missing = PY_KIT.filter((m) => runPy(VENV_PY, ['-c', `import ${m}`]).status !== 0);
   if (missing.length) {
-    console.log(C.d(`Installing Python packages for Pond: ${missing.join(', ')} (one-time, ~1–2 min)…`));
+    console.log(C.d(L(`Installing Python packages for Pond: ${missing.join(', ')} (one-time, ~1–2 min)…`, `Pond 用の Python パッケージをインストール中：${missing.join(', ')}（初回のみ、1〜2分）…`)));
     const r = spawnSync(VENV_PY, ['-m', 'pip', 'install', '--disable-pip-version-check', '--quiet', ...missing], { stdio: 'inherit', windowsHide: true });
-    if (r.status !== 0) { console.log(C.y(`Couldn't install ${missing.join(', ')} — Pond still works; retry by running setup again.`)); return true; }
+    if (r.status !== 0) { console.log(C.y(L(`Couldn't install ${missing.join(', ')} — Pond still works; retry by running setup again.`, `${missing.join(', ')} をインストールできませんでした。Pond は使えます。もう一度セットアップを実行すると再試行します。`))); return true; }
   }
-  console.log(`${C.g('✓')} Python ready — ${PY_KIT.join(', ')} (in ${path.relative(process.cwd(), VENV) || '.venv'})`);
+  console.log(`${C.g('✓')} ${L('Python ready', 'Python の準備完了')} — ${PY_KIT.join(', ')} (${path.relative(process.cwd(), VENV) || '.venv'})`);
   return true;
 }
 
@@ -135,28 +145,29 @@ const npx = (args, opts = {}) => spawnSync(process.platform === 'win32' ? 'npx.c
 async function ensureBrowser({ canAsk }) {
   let list = readMcp();
   const migrated = migrateBrowserServers(list);
-  if (migrated) { list = migrated; saveMcp(list); console.log(C.d('Switched browser tools from Chrome DevTools to Playwright.')); }
+  if (migrated) { list = migrated; saveMcp(list); console.log(C.d(L('Switched browser tools from Chrome DevTools to Playwright.', 'ブラウザツールを Chrome DevTools から Playwright に切り替えました。'))); }
+  const later = L('Turn it on later: Agent Hub → MCP & API → Browser (Playwright).', 'あとでオンにするには：エージェントハブ → MCP と API → ブラウザ（Playwright）。');
   if (!list.some(isPlaywrightEntry)) {
-    if (!canAsk) { console.log(C.d('Browser automation is off. Turn it on later: Agent Hub → MCP & API → Browser (Playwright).')); return; }
-    console.log(`\nPond can use a real browser for web tasks: unsubscribe from mail, fill forms, read sites that need JavaScript or a login.`);
-    if ((await ask('Turn on browser automation (Playwright)? (Y/n)', 'Y')).toLowerCase() === 'n') {
-      console.log(C.d('  Skipped. Turn it on later: Agent Hub → MCP & API → Browser (Playwright).'));
+    if (!canAsk) { console.log(C.d(`${L('Browser automation is off. ', 'ブラウザ操作はオフです。')}${later}`)); return; }
+    console.log(`\n${L('Pond can use a real browser for web tasks: unsubscribe from mail, fill forms, read sites that need JavaScript or a login.', 'Pond は本物のブラウザで Web の作業ができます：メルマガの解除、フォーム入力、JavaScript やログインが必要なサイトの読み取りなど。')}`);
+    if ((await ask(L('Turn on browser automation (Playwright)? (Y/n)', 'ブラウザ操作（Playwright）をオンにしますか？ (Y/n)'), 'Y')).toLowerCase() === 'n') {
+      console.log(C.d(`  ${L('Skipped. ', 'スキップしました。')}${later}`));
       return;
     }
     list.push(playwrightEntry());
     saveMcp(list);
   }
   const browser = playwrightBrowser();
-  process.stdout.write(C.d('Downloading the browser tools (one-time)… '));
+  process.stdout.write(C.d(L('Downloading the browser tools (one-time)… ', 'ブラウザツールをダウンロード中（初回のみ）… ')));
   const warm = npx(['-y', PLAYWRIGHT_PKG, '--version'], { encoding: 'utf8', timeout: 180000 });
-  console.log(warm.status === 0 ? C.g('done') : C.y('skipped (Pond will fetch them when first needed)'));
+  console.log(warm.status === 0 ? C.g(L('done', '完了')) : C.y(L('skipped (Pond will fetch them when first needed)', 'スキップ（最初に必要になったときに取得します）')));
   if (browser.needsDownload) {
-    console.log(C.d(`No Chrome found — downloading ${browser.label} for Pond (one-time, ~150 MB)…`));
+    console.log(C.d(L(`No Chrome found — downloading ${browser.label} for Pond (one-time, ~150 MB)…`, `Chrome が見つからないため、Pond 用に ${browser.label} をダウンロード中（初回のみ、約150 MB）…`)));
     const [cmd, cargs] = installBrowserCommand();
     const r = npx(cargs, { stdio: 'inherit', timeout: 600000 });
-    if (r.status !== 0) console.log(C.y(`  Couldn't download it now. Retry later: ${[cmd, ...cargs].join(' ')}`));
+    if (r.status !== 0) console.log(C.y(L(`  Couldn't download it now. Retry later: ${[cmd, ...cargs].join(' ')}`, `  今はダウンロードできませんでした。あとで再試行：${[cmd, ...cargs].join(' ')}`)));
   }
-  console.log(`${C.g('✓')} Browser automation on (${browser.label}) — Pond loads it only when a task needs a browser.`);
+  console.log(`${C.g('✓')} ${L(`Browser automation on (${browser.label}) — Pond loads it only when a task needs a browser.`, `ブラウザ操作オン（${browser.label}）— ブラウザが必要な作業のときだけ読み込みます。`)}`);
 }
 
 // ---------- Blender (optional): the official Blender Lab MCP server, when Blender 5.1+ is installed ----------
@@ -165,25 +176,25 @@ async function ensureBlender({ canAsk }) {
   if (!blender) return; // no Blender here: nothing to offer
   const list = readMcp();
   const have = list.find(isBlenderEntry);
-  if (have && existsSync(have.command)) { console.log(`${C.g('✓')} Blender connected (needs the MCP Server add-on running in Blender)`); return; }
+  if (have && existsSync(have.command)) { console.log(`${C.g('✓')} ${L('Blender connected (needs the MCP Server add-on running in Blender)', 'Blender 接続済み（Blender で MCP Server アドオンを動かしておく必要があります）')}`); return; }
   const v = blender.version.join('.') || '?';
-  if (!blenderSupported(blender)) { console.log(C.d(`Blender ${v} found — Pond's Blender connection needs Blender 5.1 or newer.`)); return; }
-  if (!canAsk) { console.log(C.d(`Blender ${v} found. To let Pond work in it, run setup again and say yes to Blender.`)); return; }
-  if ((await ask(`Blender ${v} found. Let Pond work in your open Blender scenes? (Y/n)`, 'Y')).toLowerCase() === 'n') return;
-  if (!existsSync(VENV_PY)) { console.log(C.y('  Pond\'s Python environment is missing — finish the Python step first, then run setup again.')); return; }
-  console.log(C.d('Installing the official Blender MCP server into Pond\'s Python (downloads from blender.org; can take a minute)…'));
+  if (!blenderSupported(blender)) { console.log(C.d(L(`Blender ${v} found — Pond's Blender connection needs Blender 5.1 or newer.`, `Blender ${v} が見つかりました。Pond との連携には Blender 5.1 以降が必要です。`))); return; }
+  if (!canAsk) { console.log(C.d(L(`Blender ${v} found. To let Pond work in it, run setup again and say yes to Blender.`, `Blender ${v} が見つかりました。Pond に操作させるには、セットアップをもう一度実行して Blender で「はい」を選んでください。`))); return; }
+  if ((await ask(L(`Blender ${v} found. Let Pond work in your open Blender scenes? (Y/n)`, `Blender ${v} が見つかりました。開いている Blender のシーンを Pond に操作させますか？ (Y/n)`), 'Y')).toLowerCase() === 'n') return;
+  if (!existsSync(VENV_PY)) { console.log(C.y(L('  Pond\'s Python environment is missing — finish the Python step first, then run setup again.', '  Pond の Python 環境がありません。先に Python の手順を終えてから、もう一度セットアップを実行してください。'))); return; }
+  console.log(C.d(L('Installing the official Blender MCP server into Pond\'s Python (downloads from blender.org; can take a minute)…', '公式の Blender MCP サーバーを Pond の Python にインストール中（blender.org からダウンロード、1分ほどかかることがあります）…')));
   const r = installBlenderMcp(VENV_PY);
   const bin = blenderMcpBin(VENV);
-  if (!r.ok || !existsSync(bin)) { console.log(C.y('Blender server install failed.')); console.log(C.d(`  ${r.error || 'blender-mcp was not installed'}`)); return; }
+  if (!r.ok || !existsSync(bin)) { console.log(C.y(L('Blender server install failed.', 'Blender サーバーのインストールに失敗しました。'))); console.log(C.d(`  ${r.error || 'blender-mcp was not installed'}`)); return; }
   saveMcp([...list.filter((x) => !isBlenderEntry(x)), blenderEntry(bin)]);
-  console.log(`${C.g('✓')} Blender connected — Pond loads it only when a task needs Blender.`);
-  console.log(`  ${C.c('One step in Blender (once):')} open ${BLENDER_ADDON_PAGE}`);
-  console.log('  and drag the "Drag and Drop into Blender" box into Blender twice (1st adds the Blender Lab repository, 2nd installs the add-on).');
-  console.log('  Also turn on Preferences → System → Network → Allow Online Access. Keep Blender open while Pond works in it.');
+  console.log(`${C.g('✓')} ${L('Blender connected — Pond loads it only when a task needs Blender.', 'Blender 接続完了 — Blender が必要な作業のときだけ読み込みます。')}`);
+  console.log(`  ${C.c(L('One step in Blender (once):', 'Blender で一度だけ必要な手順：'))} ${L(`open ${BLENDER_ADDON_PAGE}`, `${BLENDER_ADDON_PAGE} を開き、`)}`);
+  console.log(L('  and drag the "Drag and Drop into Blender" box into Blender twice (1st adds the Blender Lab repository, 2nd installs the add-on).', '  「Drag and Drop into Blender」のボックスを Blender に2回ドラッグします（1回目で Blender Lab のリポジトリが追加され、2回目でアドオンがインストールされます）。'));
+  console.log(L('  Also turn on Preferences → System → Network → Allow Online Access. Keep Blender open while Pond works in it.', '  さらに Preferences → System → Network → Allow Online Access をオンにしてください。Pond が作業している間は Blender を開いたままにします。'));
 }
 
 if (!interactive) {
-  if (!args['base-url']) console.log(C.d('Skipping interactive setup (no terminal). Edit .env or use Agent Hub → LLM Engine later.'));
+  if (!args['base-url']) console.log(C.d(L('Skipping interactive setup (no terminal). Edit .env or use Agent Hub → LLM Engine later.', '対話式のセットアップはスキップしました（ターミナルがありません）。あとで .env を編集するか、エージェントハブ → LLMエンジンで設定してください。')));
   await ensurePython();
   await ensureBrowser({ canAsk: false });
   await ensureBlender({ canAsk: false });
@@ -219,7 +230,7 @@ function askSecret(q) {
   });
 }
 
-console.log(`\n${C.c('◉ Pond setup')} — connect a model (any OpenAI-compatible endpoint works)\n`);
+console.log(`\n${C.c(L('◉ Pond setup', '◉ Pond のセットアップ'))} — ${L('connect a model (any OpenAI-compatible endpoint works)', 'モデルを接続します（OpenAI 互換のエンドポイントならどれでも使えます）')}\n`);
 const curBase = getEnv('OPENAI_BASE_URL');
 const curKey = getEnv('OPENAI_API_KEY');
 const curModel = getEnv('MODEL');
@@ -227,32 +238,32 @@ const CLOUD = /(^|\.)(openai\.com|openrouter\.ai|deepseek\.com|anthropic\.com|go
 const isCloud = (u) => { try { return CLOUD.test(new URL(u).hostname); } catch { return false; } };
 const hasKey = curKey && !curKey.startsWith('sk-your');
 if (curBase && curModel && (hasKey || !isCloud(curBase))) {
-  const keep = (await ask(`Current: ${C.c(curModel)} at ${C.c(curBase)}. Keep it? (Y/n)`, 'Y')).toLowerCase();
-  if (keep !== 'n') { console.log(C.g('✓ Keeping current model settings')); await ensurePython(); await ensureBrowser({ canAsk: true }); await ensureBlender({ canAsk: true }); process.exit(0); }
+  const keep = (await ask(L(`Current: ${C.c(curModel)} at ${C.c(curBase)}. Keep it? (Y/n)`, `現在の設定：${C.c(curBase)} の ${C.c(curModel)}。このまま使いますか？ (Y/n)`), 'Y')).toLowerCase();
+  if (keep !== 'n') { console.log(C.g(L('✓ Keeping current model settings', '✓ 現在のモデル設定をそのまま使います'))); await ensurePython(); await ensureBrowser({ canAsk: true }); await ensureBlender({ canAsk: true }); process.exit(0); }
 }
 
-process.stdout.write(C.d('Looking for local model servers… '));
+process.stdout.write(C.d(L('Looking for local model servers… ', 'ローカルのモデルサーバーを探しています… ')));
 const found = [];
 await Promise.all(LOCAL.map(async ([name, url]) => {
   const r = await listModels(url);
   if (r.ok) found.push({ name, url, models: r.models });
   else if (r.status === 401 || r.status === 403) found.push({ name, url, locked: true }); // running, but wants a key
 }));
-console.log(found.length ? C.g(`found ${found.map((f) => f.name).join(', ')}`) : 'none running');
+console.log(found.length ? C.g(L(`found ${found.map((f) => f.name).join(', ')}`, `見つかりました：${found.map((f) => f.name).join(', ')}`)) : L('none running', '起動中のものはありません'));
 
 const choices = [
-  ...found.map((f) => ({ label: `${f.name} at ${f.url} ${f.locked ? C.y('(needs API key)') : `(${f.models.length} model${f.models.length === 1 ? '' : 's'})`}`, baseUrl: f.url, local: true, locked: f.locked, models: f.models })),
+  ...found.map((f) => ({ label: `${f.name} — ${f.url} ${f.locked ? C.y(L('(needs API key)', '（API キーが必要）')) : L(`(${f.models.length} model${f.models.length === 1 ? '' : 's'})`, `（モデル ${f.models.length} 個）`)}`, baseUrl: f.url, local: true, locked: f.locked, models: f.models })),
   { label: 'OpenAI (api.openai.com)', baseUrl: 'https://api.openai.com/v1', needsKey: true },
-  { label: 'Another server or cloud API (a GPU box on your network, OpenRouter, DeepSeek…)', custom: true },
-  { label: 'Skip for now (configure later in Agent Hub → LLM Engine)', skip: true },
+  { label: L('Another server or cloud API (a GPU box on your network, OpenRouter, DeepSeek…)', '別のサーバーかクラウド API（ネットワーク上の GPU マシン、OpenRouter、DeepSeek など）'), custom: true },
+  { label: L('Skip for now (configure later in Agent Hub → LLM Engine)', '今はスキップ（あとでエージェントハブ → LLMエンジンで設定）'), skip: true },
 ];
 choices.forEach((c, i) => console.log(`  ${C.c(String(i + 1))}) ${c.label}`));
-const pick = choices[Math.max(0, Math.min(choices.length - 1, Number(await ask('Choose', '1')) - 1))];
-if (pick.skip) { console.log(C.y('Skipped. Pond will start, but needs a model before it can chat.')); await ensurePython(); await ensureBrowser({ canAsk: true }); await ensureBlender({ canAsk: true }); process.exit(0); }
+const pick = choices[Math.max(0, Math.min(choices.length - 1, Number(await ask(L('Choose', '番号を選んでください'), '1')) - 1))];
+if (pick.skip) { console.log(C.y(L('Skipped. Pond will start, but needs a model before it can chat.', 'スキップしました。Pond は起動しますが、チャットするにはモデルの設定が必要です。'))); await ensurePython(); await ensureBrowser({ canAsk: true }); await ensureBlender({ canAsk: true }); process.exit(0); }
 
 let baseUrl = pick.baseUrl;
 if (pick.custom) {
-  while (!baseUrl) baseUrl = (await ask('Server URL (e.g. http://192.168.1.50:8000/v1 or https://openrouter.ai/api/v1):', '')).replace(/\/+$/, '');
+  while (!baseUrl) baseUrl = (await ask(L('Server URL (e.g. http://192.168.1.50:8000/v1 or https://openrouter.ai/api/v1):', 'サーバー URL（例：http://192.168.1.50:8000/v1 や https://openrouter.ai/api/v1）：'), '')).replace(/\/+$/, '');
   if (baseUrl && !/^https?:\/\//i.test(baseUrl)) baseUrl = `http://${baseUrl}`;
   if (baseUrl && !/\/v\d+$/.test(baseUrl)) { const r = await listModels(`${baseUrl}/v1`); if (r.ok || r.status === 401 || r.status === 403) baseUrl = `${baseUrl}/v1`; }
 }
@@ -264,32 +275,32 @@ const probe = pick.locked ? { ok: false, status: 401 } : (models ? { ok: true, m
 const keyRequired = pick.locked || pick.needsKey || isCloud(baseUrl) || probe.status === 401 || probe.status === 403;
 if (probe.ok) models = probe.models;
 for (let attempt = 0; attempt < 3; attempt++) {
-  apiKey = await askSecret(keyRequired ? 'API key (this server needs one):' : 'API key (press Enter if your server doesn\'t use one):');
+  apiKey = await askSecret(keyRequired ? L('API key (this server needs one):', 'API キー（このサーバーには必要です）：') : L('API key (press Enter if your server doesn\'t use one):', 'API キー（使わないサーバーなら Enter）：'));
   if (!apiKey) {
-    if (keyRequired) console.log(C.y('  No key — Pond won\'t be able to use this server until you add one (Agent Hub → LLM Engine).'));
+    if (keyRequired) console.log(C.y(L('  No key — Pond won\'t be able to use this server until you add one (Agent Hub → LLM Engine).', '  キーがないため、追加するまで Pond はこのサーバーを使えません（エージェントハブ → LLMエンジン）。')));
     break;
   }
   const r = await listModels(baseUrl, apiKey);
-  if (r.ok) { models = r.models; console.log(C.g(`  ✓ Key works${r.models.length ? ` — ${r.models.length} model${r.models.length === 1 ? '' : 's'} available` : ''}`)); break; }
-  if (r.status === 401 || r.status === 403) { console.log(C.y(`  That key was rejected (HTTP ${r.status}). Try again, or press Enter to skip.`)); continue; }
-  console.log(C.y(`  Couldn't check the key (${r.status ? `HTTP ${r.status}` : r.error}) — keeping it.`));
+  if (r.ok) { models = r.models; console.log(C.g(L(`  ✓ Key works${r.models.length ? ` — ${r.models.length} model${r.models.length === 1 ? '' : 's'} available` : ''}`, `  ✓ キーを確認しました${r.models.length ? ` — モデル ${r.models.length} 個が使えます` : ''}`))); break; }
+  if (r.status === 401 || r.status === 403) { console.log(C.y(L(`  That key was rejected (HTTP ${r.status}). Try again, or press Enter to skip.`, `  キーが拒否されました（HTTP ${r.status}）。もう一度入力するか、Enter でスキップしてください。`))); continue; }
+  console.log(C.y(L(`  Couldn't check the key (${r.status ? `HTTP ${r.status}` : r.error}) — keeping it.`, `  キーを確認できませんでした（${r.status ? `HTTP ${r.status}` : r.error}）— このまま使います。`)));
   break;
 }
-if (!models && !probe.ok && !keyRequired) console.log(C.y(`Couldn't list models (${probe.status || probe.error}). You can type the model name.`));
+if (!models && !probe.ok && !keyRequired) console.log(C.y(L(`Couldn't list models (${probe.status || probe.error}). You can type the model name.`, `モデル一覧を取得できませんでした（${probe.status || probe.error}）。モデル名を直接入力できます。`)));
 let model = '';
 if (models?.length) {
   const shown = models.slice(0, 15);
   shown.forEach((m, i) => console.log(`  ${C.c(String(i + 1))}) ${m}`));
-  if (models.length > shown.length) console.log(C.d(`  …and ${models.length - shown.length} more (type the name)`));
-  const ans = await ask('Model (number or name):', '1');
+  if (models.length > shown.length) console.log(C.d(L(`  …and ${models.length - shown.length} more (type the name)`, `  …ほか ${models.length - shown.length} 個（名前を入力）`)));
+  const ans = await ask(L('Model (number or name):', 'モデル（番号か名前）：'), '1');
   model = /^\d+$/.test(ans) ? shown[Number(ans) - 1] || shown[0] : ans;
 } else {
-  model = await ask('Model name:', pick.needsKey ? 'gpt-5-mini' : '');
+  model = await ask(L('Model name:', 'モデル名：'), pick.needsKey ? 'gpt-5-mini' : '');
 }
-const location = await ask('Your city, for local suggestions (Enter to skip):', '');
+const location = await ask(L('Your city, for local suggestions (Enter to skip):', '住んでいる地域（近くの提案に使います。Enter でスキップ）：'), '');
 
 applyConfig({ baseUrl, apiKey, model, location });
-console.log(`\n${C.g('✓ Saved to .env')}: ${C.c(model)} at ${C.c(baseUrl)}${location ? ` · ${location}` : ''}`);
+console.log(`\n${C.g(L('✓ Saved to .env', '✓ .env に保存しました'))}: ${C.c(model)} — ${C.c(baseUrl)}${location ? ` · ${location}` : ''}`);
 await ensurePython();
 await ensureBrowser({ canAsk: true });
 await ensureBlender({ canAsk: true });
