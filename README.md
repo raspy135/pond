@@ -29,10 +29,6 @@ machine, with your model. One Node.js process serves a web app you can install o
 
 **Gets things done**
 - Drives a real browser through Microsoft's Playwright MCP server — e.g. "unsubscribe me from these promos".
-- **Live browser** — watch Pond's browser window from your phone and take over: tap to click, type, scroll
-  (sidebar → *browser*, or `/browser`). When a site needs you (a sign-in, a CAPTCHA), Pond sends a notification that
-  opens it, and carries on when you tap *Done*. Works with Pond's own browser window; its DevTools port listens on
-  127.0.0.1 only (Pond's port + 1000, or `POND_BROWSER_CDP_PORT`).
 - Works in your open Blender scenes (Blender 5.1+) through the official Blender Lab MCP server — setup offers it when Blender is installed.
 - Looks at images: image files, its own charts, and browser / Blender screenshots (with a vision-capable model).
 - Runs Python, reads and writes files, searches the web, schedules recurring routines and watches pages / feeds.

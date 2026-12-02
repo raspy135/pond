@@ -77,7 +77,6 @@ import {
 } from './lib/mcp.js';
 import { listArtifacts, getArtifact, deleteArtifact, registerSettingsReloadHook } from './lib/tools.js';
 import { playwrightEntry, EXTENSION_TOKEN_ENV } from './lib/browser-setup.js';
-import { addLiveWatcher, liveInput } from './lib/browser-live.js';
 import { handleAppRoute } from './lib/apps.js';
 import { synthesizeGoogle, listGoogleVoices, googleTtsConfigured } from './lib/tts.js';
 import { ensureThree, threeFile, threeStatus } from './lib/three-loader.js';
@@ -855,12 +854,6 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const servers = await addMcpServer(body);
       return sendJson(res, 200, { ok: true, servers });
-    }
-    // Live browser (lib/browser-live.js): watch Pond's browser window and drive it from your phone or another computer.
-    if (req.method === 'GET' && pathname === '/api/browser/live') { addLiveWatcher(req, res); return; }
-    if (req.method === 'POST' && pathname === '/api/browser/input') {
-      const body = await readJsonBody(req);
-      try { return sendJson(res, 200, await liveInput(body)); } catch (err) { return sendJson(res, 200, { ok: false, error: String(err?.message || err) }); }
     }
     // Which browser the AI drives: Pond's own window, or your Chrome through the Playwright MCP Bridge extension.
     if (req.method === 'POST' && pathname === '/api/browser/mode') {

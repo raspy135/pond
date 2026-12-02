@@ -1,5 +1,5 @@
 // Pond service worker — app-shell caching, network-first for API, rich desktop/PWA notifications.
-const CACHE = 'pond-shell-v128';
+const CACHE = 'pond-shell-v129';
 const SHELL = ['/app/', '/index.html', '/i18n.js', '/i18n-ja.js', '/auth-client.js', '/styles.css', '/icons.js', '/app.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/markdown.js', '/mascot.js', '/voice.js'];
 
 self.addEventListener('install', (event) => {
@@ -53,7 +53,6 @@ self.addEventListener('notificationclick', (event) => {
       const q = new URLSearchParams();
       if (data.id) q.set('notif', data.id);
       if (data.sessionId) q.set('session', data.sessionId);
-      if (data.category === 'browser') q.set('live', '1'); // a hand-off: open the live browser
       await self.clients.openWindow(`/app/${q.toString() ? `?${q}` : ''}`);
     }
   })());
