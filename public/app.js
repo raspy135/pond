@@ -4077,6 +4077,7 @@ function liveStatus(ov, s) {
     idle: liveT('Connecting…'),
     'no-browser': liveT('Pond’s browser isn’t open right now. It opens when Pond uses the browser — ask it to open a page.'),
     'no-tab': liveT('No page is open.'),
+    'needs-restart': liveT('Restart Pond once to turn on the live view for this browser.'),
     'chrome-mode': liveT('Pond is using your own Chrome (through the extension), which the live view can’t show. Switch to Pond’s own browser window to watch and take over from here.'),
     error: liveT('Couldn’t connect to the browser. The live view works with Pond’s own browser window (Agent Hub → MCP & API → Browser).'),
   }[s.state] ?? '';

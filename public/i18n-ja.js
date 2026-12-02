@@ -242,6 +242,7 @@ window.POND_I18N.ja = {
   "Watch and control Pond’s browser — live, from your phone too": "Pond のブラウザをライブで見て操作する（スマホからも）",
   "Back": "戻る",
   "Live browser": "ライブブラウザ",
+  "Restart Pond once to turn on the live view for this browser.": "このブラウザでライブ表示を使うには、Pond を一度起動し直してください。",
   "Pond is using your own Chrome (through the extension), which the live view can’t show. Switch to Pond’s own browser window to watch and take over from here.": "Pond はいま、拡張機能経由であなたの Chrome を使っています。この場合ライブ表示はできません。ここから見て操作するには、Pond 専用のブラウザウィンドウに切り替えてください。",
   "Use Pond’s own window": "Pond 専用のウィンドウにする",
   "Switched. Pond’s window opens the next time it uses the browser.": "切り替えました。次に Pond がブラウザを使うときに専用ウィンドウが開きます。",
