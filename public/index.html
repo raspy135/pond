@@ -700,15 +700,21 @@
             <div class="two-col">
               <label>Provider
                 <select id="searchBackend">
-                  <option value="auto">Auto (Tavily → DeepSeek → Bing)</option>
+                  <option value="auto">Auto (Tavily → SearXNG → DeepSeek → no key)</option>
                   <option value="tavily">Tavily</option>
+                  <option value="searxng">SearXNG (your own)</option>
                   <option value="deepseek">DeepSeek</option>
-                  <option value="bing">Bing (no key, basic)</option>
+                  <option value="bing">No key (Bing, then DuckDuckGo)</option>
+                  <option value="duckduckgo">No key (DuckDuckGo, then Bing)</option>
                 </select>
               </label>
               <label>Tavily API key
                 <input type="password" id="searchTavilyKey" placeholder="tvly-…" autocomplete="off" />
                 <small class="field-hint">Get one at <a href="https://tavily.com" target="_blank" rel="noopener">tavily.com</a>. Each search uses 1 credit.</small>
+              </label>
+              <label>SearXNG URL
+                <input type="url" id="searchSearxngUrl" placeholder="http://localhost:8888" autocomplete="off" spellcheck="false" />
+                <small class="field-hint">Your own SearXNG. Turn on JSON in its settings.yml: <code>search.formats: [html, json]</code></small>
               </label>
             </div>
             <div class="form-actions">

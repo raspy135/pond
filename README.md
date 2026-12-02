@@ -221,7 +221,8 @@ Most settings live in **Agent Hub** (⚙️ in the app). The basics are in `.env
 | `PERSONA`, `PERSONA_CUSTOM` | Personality preset or your own text |
 | `MASCOT_PALETTE`, `MASCOT_COLOR` | Mascot color theme |
 | `PUSH_CONTACT` | Contact e-mail sent to push services (recommended for iOS) |
-| `TAVILY_API_KEY` | Better web search via [Tavily](https://tavily.com) — or paste the key in Agent Hub → MCP & API → Web search |
+| `TAVILY_API_KEY` | Better web search via [Tavily](https://tavily.com) — or paste the key in Agent Hub → MCP & API → Web search. Without a key, Pond searches Bing, then DuckDuckGo |
+| `SEARXNG_URL` | Your own [SearXNG](https://docs.searxng.org) instance (turn on its JSON output: `search.formats: [html, json]`) |
 
 See [`.env.example`](.env.example) for everything (email, quiet hours, Sentinel, search…).
 

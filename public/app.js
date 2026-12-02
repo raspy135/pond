@@ -2687,10 +2687,11 @@ async function loadSearchSettings() {
   const se = s.search || {};
   $('#searchBackend').value = se.backend || 'auto';
   $('#searchTavilyKey').value = se.tavilyApiKey || '';
+  $('#searchSearxngUrl').value = se.searxngUrl || '';
   $('#searchTestResult').textContent = '';
 }
 $('#saveSearchBtn').addEventListener('click', async () => {
-  const body = { search: { backend: $('#searchBackend').value, tavilyApiKey: $('#searchTavilyKey').value.trim() } };
+  const body = { search: { backend: $('#searchBackend').value, tavilyApiKey: $('#searchTavilyKey').value.trim(), searxngUrl: $('#searchSearxngUrl').value.trim() } };
   const r = await fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   showToast(r?.ok ? 'Web search settings saved' : 'Could not save web search settings');
   await loadSearchSettings();
@@ -2699,10 +2700,10 @@ $('#testSearchBtn').addEventListener('click', async () => {
   const out = $('#searchTestResult');
   out.textContent = 'Searching…';
   const r = await fetch('/api/search/test', { method: 'POST' }).then((x) => x.json()).catch(() => ({ ok: false, error: 'offline' }));
-  const name = { tavily: 'Tavily', deepseek: 'DeepSeek', bing: 'Bing' };
+  const name = { tavily: 'Tavily', deepseek: 'DeepSeek', searxng: 'SearXNG', bing: 'Bing', duckduckgo: 'DuckDuckGo' };
   if (r.ok) out.textContent = `✓ ${name[r.backend] || r.backend} — ${r.count} result${r.count === 1 ? '' : 's'} (${r.ms} ms)`;
-  else if (r.fallbackFrom) out.textContent = `✗ ${name[r.fallbackFrom] || r.fallbackFrom} failed, used Bing instead — ${r.note || ''}`;
-  else out.textContent = `✗ ${r.backend ? `${name[r.backend] || r.backend}: ` : ''}${r.error || 'search failed'}${r.backend === 'bing' ? ' (no key needed, but it needs internet access)' : ''}`;
+  else if (r.fallbackFrom) out.textContent = `✗ ${name[r.fallbackFrom] || r.fallbackFrom} failed, used ${name[r.backend] || r.backend} instead — ${r.note || ''}`;
+  else out.textContent = `✗ ${r.backend ? `${name[r.backend] || r.backend}: ` : ''}${r.error || 'search failed'}${r.backend === 'bing' || r.backend === 'duckduckgo' ? ' (no key needed, but it needs internet access)' : ''}`;
   out.dataset.state = r.ok ? 'good' : 'bad';
 });
 

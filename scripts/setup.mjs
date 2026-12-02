@@ -388,12 +388,36 @@ async function setupRemote({ canAsk }) {
 }
 
 // ---------- the end of every path: where you live, email, phone, Python, browser, Blender ----------
+// ---------- web search: works with no key (Bing, then DuckDuckGo); a Tavily key is optional ----------
+async function setupSearch({ canAsk }) {
+  let key = getEnv('TAVILY_API_KEY');
+  if (canAsk && !key) {
+    console.log(`\n${C.c(L('Web search', 'Web 検索'))} — ${L('works without a key (Bing, then DuckDuckGo). A Tavily API key gives cleaner results (free tier at tavily.com).', 'キーなしでも使えます（Bing → DuckDuckGo）。Tavily の API キーがあると結果がきれいになります（tavily.com に無料枠あり）。')}`);
+    key = await askSecret(L('  Tavily API key (Enter to skip):', '  Tavily の API キー（Enter でスキップ）：'));
+    if (key) { setEnv('TAVILY_API_KEY', key); save(); }
+  }
+  // One quick search, so a blocked network shows up now rather than in the first chat.
+  try {
+    const { CONFIG } = await import('../lib/config.js');
+    const { webSearch } = await import('../lib/web.js');
+    CONFIG.language = LANG;
+    if (key) CONFIG.search.tavilyApiKey = key;
+    const r = await Promise.race([webSearch('weather', 3), new Promise((_, no) => setTimeout(() => no(new Error('timed out')), 20_000))]);
+    const name = { tavily: 'Tavily', searxng: 'SearXNG', deepseek: 'DeepSeek', bing: 'Bing', duckduckgo: 'DuckDuckGo' }[r.backend] || r.backend;
+    if (r.fallbackFrom === 'tavily') console.log(C.y(L(`  ⚠ Tavily didn't answer (${r.note || 'check the key'}) — using ${name} for now. Change the key in Agent Hub → MCP & API.`, `  ⚠ Tavily が応答しませんでした（${r.note || 'キーを確認してください'}）。今は ${name} を使います。キーはエージェントハブ → MCP & API で変更できます。`)));
+    else console.log(C.g(L(`  ✓ Web search works (${name})`, `  ✓ Web 検索が使えます（${name}）`)));
+  } catch (err) {
+    console.log(C.y(L(`  ⚠ Web search didn't work just now (${String(err?.message || err).slice(0, 120)}). Pond can still use the browser; try Agent Hub → MCP & API → Test search later.`, `  ⚠ 今は Web 検索ができませんでした（${String(err?.message || err).slice(0, 120)}）。ブラウザ操作は使えます。あとでエージェントハブ → MCP & API → 検索テストで確認してください。`)));
+  }
+}
+
 async function finish({ canAsk }) {
   if (canAsk && !getEnv('USER_LOCATION')) {
     const location = await ask(L('\nYour city, for local suggestions (Enter to skip):', '\n住んでいる地域（近くの提案に使います。Enter でスキップ）：'), '');
     if (location) applyConfig({ location });
   }
   if (canAsk) await setupEmail();
+  await setupSearch({ canAsk });
   await setupRemote({ canAsk });
   await ensurePython();
   await ensureBrowser({ canAsk });
