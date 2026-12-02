@@ -1,6 +1,6 @@
 {
   "name": "pond",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Pond - an open-source, always-on proactive personal AI agent server (Muse/Dots-style) for daily life management, email triage, agenda, events, and browser notifications.",
   "type": "module",
   "license": "MIT",

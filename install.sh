@@ -2,7 +2,8 @@
 # Pond installer for macOS / Linux
 #   curl -fsSL https://raw.githubusercontent.com/raspy135/pond/main/install.sh | bash
 # Re-run any time to update — your .env and data/ are never touched.
-# Options (env vars): POND_HOME (default ~/pond)  POND_REPO (raspy135/pond)  POND_BRANCH (main)
+# Options (env vars): POND_HOME (default ~/pond)  POND_REPO (raspy135/pond)
+#                     POND_CHANNEL=main (latest code instead of the latest release)  POND_BRANCH=<name>
 #                     POND_NO_START=1 (don't launch)  POND_SOURCE_DIR (install from a local folder)
 set -euo pipefail
 
@@ -57,20 +58,33 @@ main() {
   fi
   say "$(t "Using" "使用する Python:") $(python3 --version)"
 
+  # Which version: the latest release, unless POND_CHANNEL=main or POND_BRANCH asks for a branch (or there is no release yet).
+  local TAG=
+  if [ -z "${POND_BRANCH:-}" ] && [ "${POND_CHANNEL:-}" != main ]; then
+    TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | grep -m1 '"tag_name"' | cut -d'"' -f4 || true)"
+  fi
+  local REF="${TAG:-$BRANCH}"
+
   # 2) Download or update Pond (keeps .env and data/)
   local UPDATING=; [ -f "$DIR/.env" ] && UPDATING=1
   if [ -n "${POND_SOURCE_DIR:-}" ]; then
     say "$(t "Copying from" "コピー元:") $POND_SOURCE_DIR…"; mkdir -p "$DIR"
     (cd "$POND_SOURCE_DIR" && tar --exclude=./data --exclude=./.env --exclude=./.git --exclude=./node_modules --exclude=./.venv --exclude='./.backup*' -cf - .) | (cd "$DIR" && tar -xf -)
   elif command -v git >/dev/null 2>&1 && [ -d "$DIR/.git" ]; then
-    say "$(t "Updating" "更新中:") $DIR…"; git -C "$DIR" pull --ff-only
+    say "$(t "Updating $DIR to $REF…" "$DIR を $REF に更新中…")"
+    if [ -n "$TAG" ]; then
+      git -C "$DIR" fetch --depth 1 --force origin "refs/tags/$TAG:refs/tags/$TAG" && git -C "$DIR" checkout --quiet "$TAG"
+    else
+      git -C "$DIR" fetch --depth 1 origin "$BRANCH" && git -C "$DIR" checkout --quiet -B "$BRANCH" FETCH_HEAD
+    fi || fail "$(t "Updating with git failed (local changes?). Fix them or delete the folder and re-run." "git での更新に失敗しました（ローカルの変更があるかもしれません）。直すか、フォルダを削除してもう一度実行してください。")"
   elif command -v git >/dev/null 2>&1 && [ ! -e "$DIR" ]; then
-    say "$(t "Downloading Pond to" "Pond をダウンロード中:") $DIR…"; git clone --depth 1 -b "$BRANCH" "https://github.com/$REPO.git" "$DIR"
+    say "$(t "Downloading Pond to" "Pond をダウンロード中:") $DIR…"; git clone --depth 1 -b "$REF" "https://github.com/$REPO.git" "$DIR"
   else
     say "$(t "Downloading Pond to" "Pond をダウンロード中:") $DIR…"; mkdir -p "$DIR"
-    curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" | tar -xz --strip-components=1 -C "$DIR"
-    # Which commit this is, so Pond can tell when a newer one is out (git installs use git for that)
-    curl -fsSL "https://api.github.com/repos/$REPO/commits/$BRANCH" 2>/dev/null | grep -m1 '"sha"' | cut -d'"' -f4 > "$DIR/.pond-version" || true
+    curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/$([ -n "$TAG" ] && echo tags || echo heads)/$REF" | tar -xz --strip-components=1 -C "$DIR"
+    # Which version this is (a release tag, or the commit for a branch), so Pond can tell when a newer one is out
+    if [ -n "$TAG" ]; then echo "$TAG" > "$DIR/.pond-version"
+    else curl -fsSL "https://api.github.com/repos/$REPO/commits/$BRANCH" 2>/dev/null | grep -m1 '"sha"' | cut -d'"' -f4 > "$DIR/.pond-version" || true; fi
   fi
   cd "$DIR"
 

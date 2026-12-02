@@ -104,8 +104,10 @@ Pick your server, and Pond connects and lists its models — local servers need 
 Step-by-step guide with all screenshots, server settings and troubleshooting: **[docs/setup-llm.md](docs/setup-llm.md)**.
 
 
-**To update, run the same line again** — your `.env` and `data/` are never touched.
-Options: `POND_HOME` (install folder), `POND_NO_START=1`, `POND_NONINTERACTIVE=1`.
+The installer takes the **latest release**. Pond tells you in the chat when a newer one is out.
+**To update, run the same line again** — your `.env` and `data/` are never touched, and no questions are asked.
+Options: `POND_HOME` (install folder), `POND_CHANNEL=main` (latest code instead of the latest release),
+`POND_NO_START=1`, `POND_NONINTERACTIVE=1`, `POND_UPDATE_CHECK=0` (no update messages).
 
 <details>
 <summary>Manual install</summary>
