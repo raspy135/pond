@@ -1006,7 +1006,7 @@ function addToolTrace(name, args, result) {
 function addChoiceCard(ask, { answered = false } = {}) {
   const card = document.createElement('div');
   card.className = `ask-card${answered ? ' answered' : ''}`;
-  card.innerHTML = `${ask.question ? `<div class="ask-q">${escapeHtml(ask.question)}</div>` : ''}<div class="btn-group ask-opts"></div>`;
+  card.innerHTML = `<div class="ask-box">${ask.question ? `<div class="ask-q">${escapeHtml(ask.question)}</div>` : ''}<div class="btn-group ask-opts"></div></div>`;
   const opts = card.querySelector('.ask-opts');
   const picked = new Set();
   const done = (text) => {
@@ -1274,7 +1274,7 @@ function createTurnView({ startedAt = Date.now() } = {}) {
       workingEl.hidden = false;
       setWorkingLabel('Thinking…');
       if (msgRow.isConnected) {
-        if (payload.name === 'ask_user' && payload.result?.asked) addChoiceCard(payload.result);
+        if (payload.name === 'ask_user' && payload.result?.asked) { v.asked = true; addChoiceCard(payload.result); }
         else addToolTrace(payload.name, payload.args, payload.result);
       }
       refreshState();
@@ -1325,6 +1325,7 @@ function createTurnView({ startedAt = Date.now() } = {}) {
     if (notice) bubbleBody.innerHTML = `<span class="inline-icon-text">${icon('refresh', 14)}<span>${escapeHtml(notice)}</span></span>`;
     else if (stopped) { if (v.acc) renderAssistantBody(bubbleBody, `${v.acc}\n\n*(stopped)*`); else bubbleBody.textContent = '(stopped)'; }
     else if (v.acc) { renderAssistantBody(bubbleBody, v.acc); autoReadReply(bubbleBody, v.acc); }
+    else if (v.asked) { bubbleBody.remove(); if (!v.thoughtEl) msgRow.remove(); } // the question is the card below
     else if (!msgRow.classList.contains('error')) bubbleBody.textContent = '(no response)';
     setMood(msgRow, msgRow.classList.contains('error') ? 'sad' : stopped ? 'sleepy' : 'happy');
     if (msgRow.isConnected) scrollToLatest(); // the final render can change height
