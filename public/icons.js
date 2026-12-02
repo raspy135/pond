@@ -2,6 +2,7 @@
 (function () {
   const PATHS = {
     menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    folder: '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     branch: '<path d="M6 3v10a5 5 0 0 0 5 5h7"/><path d="m15 15 3 3-3 3"/><circle cx="6" cy="3.5" r="0.5"/>',
     close: '<path d="M18 6 6 18M6 6l12 12"/>',

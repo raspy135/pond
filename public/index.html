@@ -21,6 +21,13 @@
   <div id="app">
     <!-- Sidebar -->
     <aside id="sidebar">
+      <div class="ws-bar">
+        <span data-icon="folder" data-size="14"></span>
+        <select id="wsSelect" aria-label="Workspace" title="Workspace: which chats are listed, and where their files go"></select>
+        <a id="wsOpen" class="mini-icon-btn" target="_blank" rel="noopener" title="Open this workspace's folder" aria-label="Open this workspace's folder" hidden><span data-icon="link" data-size="13"></span></a>
+        <button id="wsRename" class="mini-icon-btn" type="button" title="Rename workspace" aria-label="Rename workspace" hidden><span data-icon="pencil" data-size="13"></span></button>
+        <button id="wsDelete" class="mini-icon-btn" type="button" title="Delete workspace (its files stay)" aria-label="Delete workspace" hidden><span data-icon="close" data-size="13"></span></button>
+      </div>
       <button id="newChatBtn" class="new-chat-btn"><span data-icon="plus" data-size="15"></span><span>New chat</span></button>
       <div class="side-search">
         <span data-icon="search" data-size="14"></span>

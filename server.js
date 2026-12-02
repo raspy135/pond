@@ -13,6 +13,7 @@ import { markTurnCancelled,
   loadSessionsIndex,
   saveSessionsIndex,
   loadSession,
+  updateSessionInfo,
   saveSession,
   createSession,
   getActiveSession,
@@ -33,6 +34,7 @@ import { markTurnCancelled,
 } from './lib/storage.js';
 import { isSmalltideUrl, smalltideUp, startSmalltide } from './lib/smalltide.js';
 import { findTailscale, servedUrl } from './lib/tailscale.js';
+import { listWorkspaces, getWorkspace, createWorkspace, renameWorkspace, deleteWorkspace } from './lib/workspaces.js';
 import {
   CONFIG,
   isKeyConfigured,
@@ -1147,6 +1149,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/sessions') {
       const body = await readJsonBody(req).catch(() => ({}));
       let s = await createSession(String(body?.title || '').trim().slice(0, 80) || 'New chat');
+      const ws = await getWorkspace(body?.workspace); // a new chat in the workspace the window shows
+      if (ws) s = await updateSessionInfo(s.id, { patch: { workspace: ws.id } });
       // "Continue in a new chat" from a proactive message: the new chat opens with that message, and the model
       // gets it as context on its first user turn (a chat may not start with an assistant message in the API).
       const carry = body?.carry && typeof body.carry.content === 'string' ? body.carry : null;
@@ -1158,7 +1162,36 @@ const server = http.createServer(async (req, res) => {
         await saveSession(s);
       }
       broadcast({ type: 'sessions' }); // the new chat opens in the window that made it, nowhere else
-      return sendJson(res, 200, { session: { id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt } });
+      return sendJson(res, 200, { session: { id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt, workspace: s.workspace || null } });
+    }
+    // Workspaces: a name + a folder in Pond Share where a chat's files go (lib/workspaces.js).
+    if (req.method === 'GET' && pathname === '/api/workspaces') return sendJson(res, 200, { workspaces: await listWorkspaces() });
+    if (req.method === 'POST' && pathname === '/api/workspaces') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      try {
+        const workspace = await createWorkspace(body?.name);
+        broadcast({ type: 'workspaces' });
+        return sendJson(res, 200, { workspace });
+      } catch (err) { return sendJson(res, 400, { error: String(err.message || err) }); }
+    }
+    const wsMatch = pathname.match(/^\/api\/workspaces\/([A-Za-z0-9_-]+)$/);
+    if (wsMatch && (req.method === 'PATCH' || req.method === 'DELETE')) {
+      try {
+        if (req.method === 'DELETE') await deleteWorkspace(wsMatch[1]);
+        else await renameWorkspace(wsMatch[1], (await readJsonBody(req).catch(() => ({})))?.name);
+        broadcast({ type: 'workspaces' });
+        return sendJson(res, 200, { ok: true, workspaces: await listWorkspaces() });
+      } catch (err) { return sendJson(res, 400, { error: String(err.message || err) }); }
+    }
+    const sessWsMatch = pathname.match(/^\/api\/sessions\/([A-Za-z0-9_-]+)\/workspace$/);
+    if (req.method === 'POST' && sessWsMatch) {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const ws = body?.workspace ? await getWorkspace(body.workspace) : null;
+      if (body?.workspace && !ws) return sendJson(res, 404, { error: 'No such workspace' });
+      const s = await updateSessionInfo(sessWsMatch[1], { patch: { workspace: ws?.id || null } });
+      if (!s) return sendJson(res, 404, { error: 'Chat not found' });
+      broadcast({ type: 'sessions' });
+      return sendJson(res, 200, { ok: true, workspace: ws?.id || null });
     }
     // /goal <args> for a chat (works while a reply is running: status, pause, clear, add, gates…).
     if (req.method === 'POST' && pathname === '/api/goal') {

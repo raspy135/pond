@@ -735,7 +735,22 @@ window.POND_I18N.ja = {
   "Use a real browser: click through sites, fill forms, read pages that need JavaScript or a login.": "本物のブラウザを使います：サイトのクリック操作、フォーム入力、JavaScript やログインが必要なページの読み取り。",
   "Knowledge Graph Memory": "ナレッジグラフ記憶",
   "Structured entity & relationship memory graph for people, places, and plans.": "人・場所・予定とその関係を構造化して記憶するグラフ。",
-  "Today · {0}": "今日 · {0}"
+  "Today · {0}": "今日 · {0}",
+  "Home": "ホーム",
+  "+ New workspace…": "+ 新しいワークスペース…",
+  "Workspace": "ワークスペース",
+  "Workspace: which chats are listed, and where their files go": "ワークスペース：一覧に出るチャットと、ファイルの保存先",
+  "Open this workspace's folder": "このワークスペースのフォルダを開く",
+  "Rename workspace": "ワークスペースの名前を変更",
+  "Delete workspace (its files stay)": "ワークスペースを削除（ファイルは残ります）",
+  "Delete workspace": "ワークスペースを削除",
+  "Move to workspace": "ワークスペースへ移動",
+  "Could not move it": "移動できませんでした",
+  "Could not create it": "作成できませんでした",
+  "Give the workspace a name": "ワークスペースに名前を付けてください",
+  "Name the new workspace (its files go in a folder of that name in Pond Share):": "新しいワークスペースの名前（ファイルは Pond Share の同じ名前のフォルダに入ります）：",
+  "Rename workspace (the folder keeps its name):": "ワークスペースの名前を変更（フォルダ名はそのままです）：",
+  "Delete the workspace \"{0}\"? Its chats move to Home; its files stay in Pond Share.": "ワークスペース「{0}」を削除しますか？ チャットはホームに移り、ファイルは Pond Share に残ります。"
  },
  "html": {
   "Only for cloud services. Advanced: <code>$NAME</code> reads it from an environment variable.": "クラウドサービスを使う場合のみ必要です。上級者向け：<code>$NAME</code> と書くと環境変数から読み込みます。",

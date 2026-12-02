@@ -875,6 +875,35 @@ const EMOJI_ICON = {
   '💻': 'terminal', '🖥': 'terminal', '🧠': 'cpu', '🤖': 'cpu', '🚀': 'send', '👉': 'send', '➡': 'send',
 };
 const EMOJI_RE = /\p{Extended_Pictographic}(?:\uFE0F|\u20E3|[\u{1F3FB}-\u{1F3FF}]|\u200D\p{Extended_Pictographic}\uFE0F?)*/gu;
+// Streaming text "settles like ink": the newest characters are faint and a little soft, older ones solid.
+// Re-applied after every paint of a streaming reply (the markdown is re-rendered, so this is stateless).
+const INK_FADE_CHARS = 24;
+function inkFade(root, count = INK_FADE_CHARS) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement?.closest('.katex') || !n.nodeValue.trim() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  let done = 0; // characters already faded, counted from the end
+  for (let i = nodes.length - 1; i >= 0 && done < count; i--) {
+    const chars = Array.from(nodes[i].nodeValue);
+    const take = Math.min(count - done, chars.length);
+    const frag = document.createDocumentFragment();
+    if (chars.length > take) frag.append(chars.slice(0, chars.length - take).join(''));
+    chars.slice(chars.length - take).forEach((ch, j) => {
+      const fromEnd = done + (take - j); // 1 = the newest character
+      const span = document.createElement('span');
+      span.className = 'ink-in';
+      span.textContent = ch;
+      span.style.opacity = (0.12 + 0.88 * ((fromEnd - 1) / count)).toFixed(2);
+      if (fromEnd <= 6) span.style.filter = `blur(${((7 - fromEnd) * 0.18).toFixed(2)}px)`;
+      frag.append(span);
+    });
+    nodes[i].replaceWith(frag);
+    done += take;
+  }
+}
+
 function inkEmoji(root) {
   if (document.documentElement.getAttribute('data-look') !== 'plate' || prefs.emoji === 'color' || !root) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -971,6 +1000,47 @@ function addToolTrace(name, args, result) {
   }
   messagesEl.appendChild(details);
   scrollToLatest();
+}
+
+// ask_user: the question and its choices as buttons. A tap sends the choice as your next message; typing works too.
+function addChoiceCard(ask, { answered = false } = {}) {
+  const card = document.createElement('div');
+  card.className = `ask-card${answered ? ' answered' : ''}`;
+  card.innerHTML = `${ask.question ? `<div class="ask-q">${escapeHtml(ask.question)}</div>` : ''}<div class="btn-group ask-opts"></div>`;
+  const opts = card.querySelector('.ask-opts');
+  const picked = new Set();
+  const done = (text) => {
+    card.classList.add('answered');
+    card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    sendMessage(text);
+  };
+  for (const o of ask.options || []) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn sm ask-opt';
+    b.textContent = o;
+    b.disabled = answered;
+    b.onclick = () => {
+      if (busy) return;
+      if (!ask.multiple) { b.classList.add('primary'); done(o); return; }
+      if (picked.has(o)) picked.delete(o); else picked.add(o);
+      b.classList.toggle('primary', picked.has(o));
+      sendBtn.disabled = !picked.size;
+    };
+    opts.appendChild(b);
+  }
+  const sendBtn = document.createElement('button');
+  if (ask.multiple) {
+    sendBtn.type = 'button';
+    sendBtn.className = 'btn sm primary ask-send';
+    sendBtn.textContent = 'Send';
+    sendBtn.disabled = true;
+    sendBtn.onclick = () => { if (!busy && picked.size) done([...picked].join(', ')); };
+    opts.appendChild(sendBtn);
+  }
+  messagesEl.appendChild(card);
+  scrollToLatest();
+  return card;
 }
 
 let activeChatAbort = null;
@@ -1096,6 +1166,67 @@ function createTurnView({ startedAt = Date.now() } = {}) {
 
   const v = { bubbleBody, msgRow, acc: '', thoughtAcc: '', thoughtEl: null, hadToolSinceText: false, finished: false };
   const follow = () => { if (msgRow.isConnected) scrollToLatest(); };
+
+  // Smooth streaming. Text arrives in bursts; the page shows it at a steady pace, every frame, about a third of a
+  // second behind the stream (catching up faster when it falls behind), with the newest characters fading in.
+  // Only the display is paced: v.acc always holds everything that arrived.
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  v.shown = 0;
+  const paint = ({ fade = true } = {}) => {
+    let n = v.shown;
+    const c = v.acc.charCodeAt(n - 1);
+    if (c >= 0xd800 && c <= 0xdbff) n++; // never cut an emoji in half
+    bubbleBody.classList.remove('streaming');
+    const text = v.acc.slice(0, n);
+    bubbleBody.innerHTML = window.renderMarkdown ? window.renderMarkdown(text, { streaming: true }) : escapeHtml(text);
+    inkEmoji(bubbleBody);
+    if (fade) inkFade(bubbleBody);
+    v.paintedLen = n;
+    follow();
+  };
+  const tick = (now) => {
+    v.raf = 0;
+    if (v.done) return;
+    const dt = Math.min(0.1, v.lastFrame ? (now - v.lastFrame) / 1000 : 1 / 60);
+    v.lastFrame = now;
+    const backlog = v.acc.length - v.shown;
+    if (backlog > 0) {
+      const rate = Math.max(45, backlog / (v.draining ? 0.15 : 0.35)); // characters per second
+      v.carry = (v.carry || 0) + rate * dt;
+      const step = Math.min(backlog, Math.floor(v.carry));
+      if (step > 0) { v.carry -= step; v.shown += step; }
+    }
+    // Very long replies cost more to re-render: then paint less often than every frame.
+    const caughtUp = v.shown >= v.acc.length;
+    if (v.paintedLen !== v.shown && (caughtUp || now - (v.lastPaint || 0) >= (v.paintCost > 8 ? 60 : 0))) {
+      const t0 = performance.now();
+      paint();
+      v.paintCost = performance.now() - t0;
+      v.lastPaint = now;
+    }
+    if (!caughtUp) { v.raf = requestAnimationFrame(tick); return; }
+    v.lastFrame = 0;
+    if (v.onDrained) { const f = v.onDrained; v.onDrained = null; f(); return; }
+    // Waiting for more text (or a tool call): let the last characters settle.
+    clearTimeout(v.settleTimer);
+    v.settleTimer = setTimeout(() => { if (!v.done && !v.raf && v.shown >= v.acc.length) paint({ fade: false }); }, 180);
+  };
+  const showText = () => {
+    if (reduceMotion || document.hidden) {
+      // No animation: re-render a few times a second, as text arrives.
+      v.shown = v.acc.length;
+      if (!v.mdTimer) v.mdTimer = setTimeout(() => { v.mdTimer = null; if (!v.done) paint({ fade: false }); }, v.acc.length > 30000 ? 400 : 90);
+      return;
+    }
+    clearTimeout(v.settleTimer);
+    if (!v.raf) v.raf = requestAnimationFrame(tick);
+  };
+  const stopText = () => {
+    if (v.raf) cancelAnimationFrame(v.raf);
+    if (v.mdTimer) clearTimeout(v.mdTimer);
+    clearTimeout(v.settleTimer);
+    Object.assign(v, { raf: 0, mdTimer: null, settleTimer: null, onDrained: null, draining: false, shown: 0, paintedLen: 0, carry: 0, lastFrame: 0 });
+  };
   const flushThought = () => {
     if (v.thoughtTimer) { clearTimeout(v.thoughtTimer); v.thoughtTimer = null; }
     if (v.thoughtEl) setThoughtText(v.thoughtEl, v.thoughtAcc);
@@ -1137,28 +1268,20 @@ function createTurnView({ startedAt = Date.now() } = {}) {
       v.hadToolSinceText = false;
       v.acc += payload.text;
       bubbleBody.dataset.rawText = v.acc;
-      // Styled as it arrives: re-render the markdown a few times a second (less often for very long replies).
-      if (!v.mdTimer) {
-        v.mdTimer = setTimeout(() => {
-          v.mdTimer = null;
-          if (v.finished) return;
-          bubbleBody.classList.remove('streaming');
-          bubbleBody.innerHTML = window.renderMarkdown ? window.renderMarkdown(v.acc, { streaming: true }) : escapeHtml(v.acc);
-          inkEmoji(bubbleBody);
-          follow();
-        }, v.acc.length > 30000 ? 400 : 90);
-      }
-      follow();
+      showText();
     } else if (payload.type === 'tool') {
       if (v.acc) v.hadToolSinceText = true;
       workingEl.hidden = false;
       setWorkingLabel('Thinking…');
-      if (msgRow.isConnected) addToolTrace(payload.name, payload.args, payload.result);
+      if (msgRow.isConnected) {
+        if (payload.name === 'ask_user' && payload.result?.asked) addChoiceCard(payload.result);
+        else addToolTrace(payload.name, payload.args, payload.result);
+      }
       refreshState();
     } else if (payload.type === 'injected') {
       // A message the user added while this reply was running: close this bubble, show the message where the
       // model read it, and carry on in a new bubble below it.
-      if (v.mdTimer) { clearTimeout(v.mdTimer); v.mdTimer = null; }
+      stopText();
       flushThought();
       workingEl.remove();
       msgRow.classList.remove('is-working');
@@ -1174,15 +1297,27 @@ function createTurnView({ startedAt = Date.now() } = {}) {
       baseWorkLabel = 'Thinking…'; refreshWorkText();
       follow();
     } else if (payload.type === 'error') {
+      stopText();
       workingEl.remove();
       bubbleBody.innerHTML = `<span class="inline-icon-text">${icon('alert', 14)}<span>${escapeHtml(payload.message)}</span></span>`;
       msgRow.classList.add('error');
     }
   };
-  v.finish = ({ stopped = false, notice = '' } = {}) => {
+  v.finish = (opts = {}) => {
     if (v.finished) return;
+    v.finished = true; // later events are ignored from here
+    // A normal ending lets the text that is still flowing in finish (quickly) before the final render.
+    if (!opts.stopped && !opts.notice && v.raf && v.shown < v.acc.length) {
+      v.draining = true;
+      v.onDrained = () => finishNow(opts);
+      return;
+    }
+    finishNow(opts);
+  };
+  const finishNow = ({ stopped = false, notice = '' } = {}) => {
+    stopText();
+    v.done = true;
     flushThought();
-    v.finished = true;
     clearInterval(workTicker);
     workingEl.remove();
     msgRow.classList.remove('is-working');
@@ -1345,6 +1480,8 @@ async function sendMessage(text) {
   const goalCmd = pendingImages.length ? null : goalArgs(trimmed);
   if (goalCmd !== null) { sendGoalCommand(goalCmd); return; }
   if ((!trimmed && !pendingImages.length) || busy) return;
+  // Whatever you send answers any open question with choices (ask_user).
+  messagesEl.querySelectorAll('.ask-card:not(.answered)').forEach((c) => { c.classList.add('answered'); c.querySelectorAll('button').forEach((b) => { b.disabled = true; }); });
   // "npx skills add owner/repo" pasted from a README, or "/install owner/repo": install it here, no model turn.
   const installCmd = trimmed.match(/^(?:(?:npx|pnpx|bunx)\s+(?:-y\s+)?skills(?:@\S+)?\s+(?:add|install)|\/install)\s+(\S.*)$/i);
   if (installCmd && !pendingImages.length && !trimmed.includes('\n')) {
@@ -3157,8 +3294,100 @@ $('#skillInstallInput')?.addEventListener('keydown', (e) => { if (e.key === 'Ent
 // Pinned chats sit at the top in the user's order (drag to reorder; drag a chat above the line to pin it, below to
 // unpin). Every other chat is listed by recent activity. Double-click a title (or the pencil) to rename.
 function sessionsKeyOf(data) {
-  return `${(data.running || []).join(',')}|${(data.pinned || []).join(',')}|${(data.sessions || []).map((x) => `${x.id}:${x.updatedAt || ''}:${x.title || ''}:${x.subagent?.status || ''}`).join(',')}`;
+  return `${currentWs}|${(data.running || []).join(',')}|${(data.pinned || []).join(',')}|${(data.sessions || []).map((x) => `${x.id}:${x.updatedAt || ''}:${x.title || ''}:${x.subagent?.status || ''}:${x.workspace || ''}`).join(',')}`;
 }
+
+// ---------- Workspaces (lib/workspaces.js) ----------
+// A name + a folder in Pond Share. The list shows the open chat's workspace; new chats start in it, and Pond saves
+// what it makes for them in its folder. Home = no workspace (as before).
+let workspaces = [];
+let workspacesLoaded = false;
+let currentWs = '';
+const wsOf = (s) => (s?.workspace && workspaces.some((w) => w.id === s.workspace) ? s.workspace : '');
+const wsBody = (extra = {}) => JSON.stringify({ ...extra, ...(currentWs ? { workspace: currentWs } : {}) });
+function renderWsBar() {
+  const sel = $('#wsSelect');
+  if (!sel) return;
+  sel.innerHTML = '';
+  const add = (value, label) => { const o = document.createElement('option'); o.value = value; o.textContent = label; sel.appendChild(o); };
+  add('', 'Home');
+  for (const w of workspaces) add(w.id, w.name);
+  add('__new', '+ New workspace…');
+  sel.value = currentWs;
+  const ws = workspaces.find((w) => w.id === currentWs);
+  for (const id of ['#wsOpen', '#wsRename', '#wsDelete']) $(id).hidden = !ws;
+  if (ws) $('#wsOpen').href = ws.url;
+}
+async function loadWorkspaces() {
+  try { workspaces = (await fetch('/api/workspaces', { cache: 'no-store' }).then((r) => r.json())).workspaces || []; } catch { return; }
+  workspacesLoaded = true;
+  if (currentWs && !workspaces.some((w) => w.id === currentWs)) currentWs = '';
+  renderWsBar();
+}
+// Show a workspace: stay in the open chat if it's there, else open its latest chat, or start one.
+async function enterWorkspace(id) {
+  currentWs = id || '';
+  renderWsBar();
+  const data = await fetch('/api/sessions', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({ sessions: [] }));
+  const here = (data.sessions || []).filter((s) => wsOf(s) === currentWs && !s.subagent);
+  if (here.some((s) => s.id === currentSessionId)) { loadSessions({ force: true }); return; }
+  if (here.length) { await switchSession(here[0].id); loadSessions({ force: true }); return; }
+  $('#newChatBtn').click();
+}
+// A small menu next to a chat: move it to another workspace.
+function showMoveMenu(anchor, s) {
+  document.querySelector('.pick-menu')?.remove();
+  const menu = document.createElement('div');
+  menu.className = 'pick-menu model-menu';
+  const targets = [{ id: '', name: 'Home' }, ...workspaces].filter((w) => w.id !== wsOf(s));
+  if (!targets.length) return;
+  menu.innerHTML = `<div class="model-menu-head">Move to workspace</div>`;
+  for (const w of targets) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'model-menu-item';
+    b.textContent = w.name;
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      menu.remove();
+      const r = await fetch(`/api/sessions/${s.id}/workspace`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspace: w.id || null }) });
+      if (!r.ok) { showToast('Could not move it'); return; }
+      if (s.id === currentSessionId) { currentWs = w.id; renderWsBar(); } // the open chat moved: follow it
+      loadSessions({ force: true });
+    };
+    menu.appendChild(b);
+  }
+  document.body.appendChild(menu);
+  const r = anchor.getBoundingClientRect();
+  Object.assign(menu.style, { position: 'fixed', top: `${Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8)}px`, left: `${Math.max(8, Math.min(r.left - 120, innerWidth - menu.offsetWidth - 8))}px`, zIndex: 1000 });
+  setTimeout(() => document.addEventListener('click', () => menu.remove(), { once: true }), 0);
+}
+$('#wsSelect').addEventListener('change', async (e) => {
+  const v = e.target.value;
+  if (v !== '__new') { enterWorkspace(v); return; }
+  e.target.value = currentWs;
+  const name = prompt('Name the new workspace (its files go in a folder of that name in Pond Share):');
+  if (!name?.trim()) return;
+  const r = await fetch('/api/workspaces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim() }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { showToast(d.error || 'Could not create it'); return; }
+  workspaces.push(d.workspace);
+  enterWorkspace(d.workspace.id);
+});
+$('#wsRename').addEventListener('click', async () => {
+  const ws = workspaces.find((w) => w.id === currentWs);
+  const name = ws && prompt('Rename workspace (the folder keeps its name):', ws.name);
+  if (!name?.trim() || name.trim() === ws.name) return;
+  await fetch(`/api/workspaces/${ws.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim() }) });
+  loadWorkspaces();
+});
+$('#wsDelete').addEventListener('click', async () => {
+  const ws = workspaces.find((w) => w.id === currentWs);
+  if (!ws || !confirm(`Delete the workspace "${ws.name}"? Its chats move to Home; its files stay in Pond Share.`)) return;
+  await fetch(`/api/workspaces/${ws.id}`, { method: 'DELETE' });
+  await loadWorkspaces();
+  enterWorkspace('');
+});
 
 // ---------- Sub-agent chats ----------
 // A sub-agent works in its own chat: you can watch it, but not type in it. The bar says whose it is and can stop it.
@@ -3339,9 +3568,14 @@ function attachSessionDrag(row, list) {
 async function loadSessions({ force = false } = {}) {
   try {
     if (sessUi.renamingId || sessUi.dragging) return; // don't rebuild the list under the user's hands
+    if (!workspacesLoaded) await loadWorkspaces();
     const resp = await fetch('/api/sessions', { cache: 'no-store' });
     const data = await resp.json();
     if (sessUi.renamingId || sessUi.dragging) return;
+    // The list shows the open chat's workspace (a chat opened from search or a notification brings you there).
+    const open = (data.sessions || []).find((s) => s.id === currentSessionId);
+    if (open && wsOf(open) !== currentWs) { currentWs = wsOf(open); renderWsBar(); }
+    data.sessions = (data.sessions || []).filter((s) => wsOf(s) === currentWs);
     const dataKey = sessionsKeyOf(data);
     const renderKey = `${dataKey}#${currentSessionId || ''}`;
     if (!force && renderKey === lastSessionsDataKey) return;
@@ -3404,11 +3638,12 @@ async function loadSessions({ force = false } = {}) {
         savePins(pinned ? sessUi.pinned.filter((id) => id !== s.id) : [...sessUi.pinned, s.id]);
       });
       const renBtn = act('pencil', 'Rename', 'ren', () => startRename(row, s));
+      const mvBtn = act('folder', 'Move to workspace', 'mv', () => showMoveMenu(mvBtn, s));
       const del = act('close', 'Delete chat', 'del', async () => {
         await fetch(`/api/sessions/${s.id}`, { method: 'DELETE' });
       });
       if (s.subagent) row.append(title, renBtn, del); // follows its main chat: not pinned or dragged on its own
-      else { row.append(title, pinBtn, renBtn, del); attachSessionDrag(row, list); }
+      else { row.append(title, pinBtn, ...(workspaces.length ? [mvBtn] : []), renBtn, del); attachSessionDrag(row, list); }
       list.appendChild(row);
     });
     if (pinnedBlock.length === ordered.length) {
@@ -3482,11 +3717,14 @@ async function loadConversation({ force = true, silent = false } = {}) {
     messagesEl.innerHTML = '';
     redrawingChat = true;
     try {
-    for (const m of data.messages || []) {
+    const allMsgs = data.messages || [];
+    const lastUserAt = allMsgs.map((m) => m.role === 'user' && !m.toolImage).lastIndexOf(true);
+    for (const [idx, m] of allMsgs.entries()) {
       if (m.role === 'tool') {
         let parsedRes = m.content;
         try { parsedRes = JSON.parse(m.content); } catch { /* raw string */ }
-        addToolTrace(m.name || 'tool', m.args || {}, parsedRes);
+        if (m.name === 'ask_user' && parsedRes?.asked) addChoiceCard(parsedRes, { answered: lastUserAt > idx });
+        else addToolTrace(m.name || 'tool', m.args || {}, parsedRes);
         continue;
       }
       if (m.role === 'assistant') {
@@ -3672,6 +3910,7 @@ function connectEvents() {
       return;
     }
 
+    if (payload.type === 'workspaces') { loadWorkspaces().then(() => loadSessions({ force: true })); return; }
     if (payload.type === 'sessions') {
       loadSessions();
       if (payload.deleted && payload.deleted === currentSessionId) loadConversation({ force: true }); // falls back to another chat
@@ -3915,7 +4154,7 @@ async function continueInNewChat(text, tag = '') {
   const first = String(text).replace(/[#*_`>\[\]]/g, '').replace(/\s+/g, ' ').trim();
   const title = `↳ ${first.slice(0, 50)}${first.length > 50 ? '…' : ''}`;
   try {
-    const r = await fetch('/api/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, carry: { content: text, tag, at: new Date().toISOString() } }) });
+    const r = await fetch('/api/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: wsBody({ title, carry: { content: text, tag, at: new Date().toISOString() } }) });
     const { session } = await r.json();
     detachTurnView();
     await switchSession(session.id);
@@ -3928,7 +4167,7 @@ async function continueInNewChat(text, tag = '') {
 // Open a fresh chat with a title and send the first message in it.
 async function startChatWith(title, text) {
   try {
-    const r = await fetch('/api/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }) });
+    const r = await fetch('/api/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: wsBody({ title }) });
     const { session } = await r.json();
     detachTurnView(); // a reply running in the chat we leave keeps going on the server
     setCurrentSession(session.id);
@@ -3946,7 +4185,7 @@ async function startChatWith(title, text) {
 $('#newChatBtn').addEventListener('click', async () => {
   try {
     detachTurnView(); // a reply running in the chat we leave keeps going on the server — and the send button is ours again
-    const { session } = await fetch('/api/sessions', { method: 'POST' }).then((r) => r.json());
+    const { session } = await fetch('/api/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: wsBody() }).then((r) => r.json());
     const data = { sessionId: session.id };
     setCurrentSession(session.id);
     lastRenderedSessionKey = '';
