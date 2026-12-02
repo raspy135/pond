@@ -1036,6 +1036,7 @@ body.live-open { overflow: hidden; }
 .live-overlay.has-frame .live-img { display: block; }
 .live-msg { position: absolute; max-width: 420px; padding: 0 24px; text-align: center; color: #c9c9d6; font-size: .9rem; line-height: 1.6; }
 .live-msg[hidden] { display: none; }
+.live-msg .live-switch { margin-top: 14px; }
 .live-type { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 .live-type input { flex: 1; min-width: 0; }
 .ask-card .ask-live { display: inline-flex; align-items: center; gap: 6px; }

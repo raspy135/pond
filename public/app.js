@@ -4077,9 +4077,22 @@ function liveStatus(ov, s) {
     idle: liveT('Connecting…'),
     'no-browser': liveT('Pond’s browser isn’t open right now. It opens when Pond uses the browser — ask it to open a page.'),
     'no-tab': liveT('No page is open.'),
+    'chrome-mode': liveT('Pond is using your own Chrome (through the extension), which the live view can’t show. Switch to Pond’s own browser window to watch and take over from here.'),
     error: liveT('Couldn’t connect to the browser. The live view works with Pond’s own browser window (Agent Hub → MCP & API → Browser).'),
   }[s.state] ?? '';
   msg.textContent = text;
+  if (s.state === 'chrome-mode') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn sm primary live-switch';
+    b.textContent = liveT('Use Pond’s own window');
+    b.onclick = async () => {
+      b.disabled = true;
+      const r = await fetch('/api/browser/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'own' }) }).catch(() => null);
+      showToast(r?.ok ? liveT('Switched. Pond’s window opens the next time it uses the browser.') : liveT('Could not switch'));
+    };
+    msg.append(document.createElement('br'), b);
+  }
   msg.hidden = !text;
   ov.classList.toggle('has-frame', s.state === 'live');
   ov.querySelector('.live-title').textContent = s.title || liveT('Live browser');
