@@ -83,6 +83,7 @@ The installer:
    on Windows with a 16 GB+ NVIDIA RTX or AMD RX 9070 / 9060 card it offers to install
    [SmallTide](https://github.com/raspy135/SmallTide) and run Inkling-2-Mini right there ([how](docs/smalltide.md)),
 4. optionally connects your email: Gmail (app password) or Microsoft 365 / Outlook (Microsoft sign-in),
+   and sets up Tailscale so your phone can reach Pond from anywhere ([details](#use-it-on-your-phone)),
 5. gets Python 3.9+ if needed and gives Pond its own Python environment (`.venv`) with pandas, matplotlib,
    openpyxl and pypdf — for data, spreadsheets, PDFs and scripts,
 6. makes your **login password** and shows it once at the end — write it down,
@@ -170,6 +171,9 @@ Then: `systemctl --user restart pond` · `systemctl --user stop pond` · logs: `
 
 Pond is an installable web app (PWA). Installing it and push notifications need HTTPS, so the easiest way is [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve): it gives Pond a real
 HTTPS address that only your own devices can open. No port forwarding, nothing exposed to the internet.
+
+**The installer does this for you** when you say yes to Tailscale: it installs it, opens the sign-in page, runs
+`tailscale serve` (on 8443 if something already uses 443) and prints the address for your phone. By hand:
 
 1. Install [Tailscale](https://tailscale.com/download) on the computer that runs Pond and on your phone, and sign in
    with the same account on both.

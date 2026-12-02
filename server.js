@@ -32,6 +32,7 @@ import { markTurnCancelled,
   compactSessionBefore,
 } from './lib/storage.js';
 import { isSmalltideUrl, smalltideUp, startSmalltide } from './lib/smalltide.js';
+import { findTailscale, servedUrl } from './lib/tailscale.js';
 import {
   CONFIG,
   isKeyConfigured,
@@ -1487,9 +1488,13 @@ if (CONFIG.smalltideHome && isSmalltideUrl(bootLlm.baseUrl)) {
   else if (startSmalltide(CONFIG.smalltideHome, path.join(DATA, 'smalltide.log'))) smalltideNote = 'starting — loading the model can take a minute (log: data/smalltide.log)';
   else smalltideNote = `not found in ${CONFIG.smalltideHome}`;
 }
+// The phone address setup made with `tailscale serve`, if any — shown in the banner.
+let phoneUrl = '';
+try { const ts = findTailscale(); if (ts) phoneUrl = servedUrl(ts, CONFIG.port); } catch { /* no Tailscale */ }
 server.listen(CONFIG.port, () => {
   console.log(`\n  ● ${CONFIG.assistantName} (Pond v0.2 — Advanced Autonomous Agent Server)`);
   console.log(`    UI:        http://localhost:${CONFIG.port}`);
+  if (phoneUrl) console.log(`    Phone:     ${phoneUrl}/app/  (Tailscale)`);
   console.log(`    OpenAI API:http://localhost:${CONFIG.port}/api/v1/chat/completions`);
   console.log(`    Model:     ${bootLlm.model} @ ${bootLlm.baseUrl} (profile: ${bootLlm.profileKey}, ctx: ${Math.round(bootLlm.contextLength / 1000)}k, effort: ${bootLlm.reasoningEffort || 'default'})`);
   if (smalltideNote) console.log(`    SmallTide: ${smalltideNote}`);

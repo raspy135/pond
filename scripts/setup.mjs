@@ -15,6 +15,8 @@ import { findBlender, blenderSupported, blenderMcpBin, isBlenderEntry, blenderEn
 import { ensureAuth, passwordBanner } from '../lib/auth.js';
 import { SMALLTIDE_URL, SMALLTIDE_MODEL, SMALLTIDE_CONTEXT, SMALLTIDE_DOWNLOAD_GB, defaultSmalltideHome, findSmalltideGpu, smalltideUp,
   smalltideInstalled, installSmalltide, startSmalltide, waitForSmalltide, isSmalltideUrl } from '../lib/smalltide.js';
+import { findTailscale, tailscaleStatus, tailscaleRunning, servedUrl, freeHttpsPort, runTailscale, installTailscale } from '../lib/tailscale.js';
+import os from 'node:os';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENV = path.join(ROOT, '.env');
@@ -330,13 +332,69 @@ async function setupEmail() {
   else if (n === '2') await setupMicrosoft();
 }
 
-// ---------- the end of every path: where you live, email, Python, browser, Blender ----------
+// ---------- Phone & away from home (optional): Tailscale + `tailscale serve` → https://<pc>.<tailnet>.ts.net ----------
+function phoneBanner(url) {
+  const line = '─'.repeat(52);
+  process.on('exit', () => console.log([ // right under the password box
+    `  ${L('\x1b[1mOn your phone\x1b[0m (anywhere):', '\x1b[1mスマホから\x1b[0m（外出先でも）：')}`,
+    L('   1) Install the Tailscale app and sign in with the same account', '   1) Tailscale アプリを入れて、同じアカウントでサインイン'),
+    `   2) ${L('Open', '開く：')} ${C.c(`${url}/app/`)}`,
+    L('   3) iPhone: Share → Add to Home Screen — then notifications reach you too', '   3) iPhone は 共有 →「ホーム画面に追加」で、通知も届くようになります'),
+    `  ${C.c(line)}`, '',
+  ].join('\n')));
+}
+async function setupRemote({ canAsk }) {
+  const port = Number(getEnv('PORT')) || 8787;
+  let bin = findTailscale();
+  let st = bin ? tailscaleStatus(bin) : null;
+  const earlier = bin && tailscaleRunning(st) ? servedUrl(bin, port) : '';
+  if (earlier) { phoneBanner(earlier); return; } // done earlier
+  if (canAsk) {
+    console.log(`\n${L('Use Pond from your phone too, even away from home? Tailscale links your phone and this PC privately — no one else can reach Pond — and gives it HTTPS, so notifications work. Free for personal use.',
+      'スマホからも、外出先でも使いますか？ Tailscale がスマホとこのPCを非公開でつなぎます（他の人からは見えません）。HTTPS になるので通知も届きます。個人利用は無料です。')}`);
+    if ((await ask(L('Set up Tailscale? (Y/n)', 'Tailscale を設定しますか？ (Y/n)'), 'Y')).toLowerCase() === 'n') return;
+  } else if (process.env.POND_TAILSCALE !== '1') return;
+  const failed = (why) => console.log(C.y(L(`Tailscale isn't set up (${why}). Run setup again any time: node scripts/setup.mjs`, `Tailscale は設定できませんでした（${why}）。いつでもセットアップをやり直せます：node scripts/setup.mjs`)));
+  if (!bin) {
+    if (process.platform === 'darwin') {
+      console.log(L('  Install Tailscale from https://tailscale.com/download (opening it now), then run setup again.', '  https://tailscale.com/download から Tailscale をインストールして（今開きます）、セットアップをもう一度実行してください。'));
+      openUrl('https://tailscale.com/download');
+      return;
+    }
+    console.log(C.d(L('Installing Tailscale… (Windows may ask for permission)', 'Tailscale をインストール中…（Windows が許可を求めることがあります）')));
+    if (!installTailscale()) return failed(L('install failed', 'インストールに失敗'));
+    bin = findTailscale();
+    for (let i = 0; i < 10 && !tailscaleStatus(bin); i++) await new Promise((res) => setTimeout(res, 1000)); // service starting
+  }
+  const linuxUser = process.platform === 'linux' && process.getuid?.() !== 0;
+  st = tailscaleStatus(bin);
+  if (!tailscaleRunning(st)) {
+    console.log(L('Sign in to Tailscale in your browser (a Google, Microsoft, GitHub or Apple account works)…', 'ブラウザで Tailscale にサインインしてください（Google・Microsoft・GitHub・Apple のアカウントが使えます）…'));
+    // On Linux, --operator lets this user run `tailscale serve` without sudo from now on.
+    await runTailscale(bin, ['up', ...(linuxUser ? [`--operator=${os.userInfo().username}`] : [])], { sudo: linuxUser, onUrl: openUrl });
+    st = tailscaleStatus(bin);
+    if (!tailscaleRunning(st)) return failed(L('not signed in', 'サインインしていません'));
+  }
+  console.log(L('Giving Pond an HTTPS address on your tailnet… (the first time, Tailscale may open a page to allow HTTPS — press Enable)', 'tailnet 上に Pond の HTTPS アドレスを作っています…（初回は HTTPS を許可するページが開くことがあります。「Enable」を押してください）'));
+  // Port 443 may already serve something else on this PC (another app's tailscale serve): never take it over.
+  const https = freeHttpsPort(bin);
+  const serveArgs = ['serve', '--bg', ...(https === 443 ? [] : [`--https=${https}`]), String(port)];
+  let r = await runTailscale(bin, serveArgs, { onUrl: openUrl });
+  if (!r.ok && linuxUser) r = await runTailscale(bin, serveArgs, { sudo: true, onUrl: openUrl });
+  const url = servedUrl(bin, port);
+  if (!url) return failed((r.out || '').trim().split('\n').pop() || 'tailscale serve');
+  console.log(`${C.g('✓')} ${L('Pond on your tailnet:', 'tailnet 上の Pond：')} ${C.c(`${url}/app/`)}`);
+  phoneBanner(url);
+}
+
+// ---------- the end of every path: where you live, email, phone, Python, browser, Blender ----------
 async function finish({ canAsk }) {
   if (canAsk && !getEnv('USER_LOCATION')) {
     const location = await ask(L('\nYour city, for local suggestions (Enter to skip):', '\n住んでいる地域（近くの提案に使います。Enter でスキップ）：'), '');
     if (location) applyConfig({ location });
   }
   if (canAsk) await setupEmail();
+  await setupRemote({ canAsk });
   await ensurePython();
   await ensureBrowser({ canAsk });
   await ensureBlender({ canAsk });
