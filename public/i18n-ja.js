@@ -3,7 +3,6 @@ window.POND_I18N = window.POND_I18N || {};
 window.POND_I18N.ja = {
  "text": {
   "Pond — Your proactive AI agent": "Pond — あなたのプロアクティブAIエージェント",
-  "New chat": "新しいチャット",
   "Search chats, email, notifications": "チャット・メール・通知を検索",
   "Search": "検索",
   "Chats": "チャット",
@@ -351,8 +350,6 @@ window.POND_I18N.ja = {
   "{0} checked in": "{0} がチェックインしました",
   "Copy message": "メッセージをコピー",
   "Continue in a new chat": "新しいチャットで続ける",
-  "Thought": "思考",
-  "Thinking…": "考え中…",
   "Open {0} chat": "{0} のチャットを開く",
   "Add to the running reply — Pond reads it at its next step": "作業中の返事に追加 — Pond は次のステップで読みます",
   "Stop generation": "生成を停止",
