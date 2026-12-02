@@ -218,11 +218,11 @@ function useSmalltideProfile() {
   cfg.activeProfile = 'smalltide';
   writeFileSync(file, JSON.stringify(cfg, null, 2));
 }
-async function setupSmalltide({ yes }) {
+async function setupSmalltide() {
   const home = getEnv('SMALLTIDE_HOME') || process.env.SMALLTIDE_HOME || defaultSmalltideHome();
   if (!smalltideInstalled(home)) {
     console.log(`\n${C.c(L('Installing SmallTide… (the model download takes a while)', 'SmallTide をインストール中…（モデルのダウンロードに時間がかかります）'))}`);
-    if (!installSmalltide({ home, lang: LANG, yes })) {
+    if (!installSmalltide({ home, lang: LANG })) {
       console.log(C.y(L('SmallTide was not installed. You can connect another model server instead.', 'SmallTide はインストールされませんでした。代わりに別のモデルサーバーをつなげます。')));
       return false;
     }
@@ -402,7 +402,7 @@ async function finish({ canAsk }) {
 }
 
 if (!interactive) {
-  if (process.env.POND_SMALLTIDE === '1' && !args['base-url']) await setupSmalltide({ yes: true });
+  if (process.env.POND_SMALLTIDE === '1' && !args['base-url']) await setupSmalltide();
   else if (!args['base-url']) console.log(C.d(L('Skipping interactive setup (no terminal). Edit .env or use Agent Hub → LLM Engine later.', '対話式のセットアップはスキップしました（ターミナルがありません）。あとで .env を編集するか、エージェントハブ → LLMエンジンで設定してください。')));
   await finish({ canAsk: false });
 }
@@ -465,7 +465,7 @@ if (!found.some((f) => isSmalltideUrl(f.url))) {
     console.log(L(`SmallTide runs Inkling-2-Mini (text and images) on it — free and private, nothing leaves this PC. Download: about ${SMALLTIDE_DOWNLOAD_GB} GB.`,
       `SmallTide がこの GPU で Inkling-2-Mini（テキストと画像）を動かします。無料で、データはこのPCから出ません。ダウンロードは約 ${SMALLTIDE_DOWNLOAD_GB} GB です。`));
     if ((await ask(L('Install SmallTide and use it? (Y/n)', 'SmallTide をインストールして使いますか？ (Y/n)'), 'Y')).toLowerCase() !== 'n') {
-      if (await setupSmalltide({ yes: false })) await finish({ canAsk: true });
+      if (await setupSmalltide()) await finish({ canAsk: true });
     }
   }
 }
