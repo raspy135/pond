@@ -10,7 +10,7 @@ import readline from 'node:readline/promises';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
-import { migrateBrowserServers, isPlaywrightEntry, playwrightEntry, playwrightBrowser, installBrowserCommand, PLAYWRIGHT_PKG } from '../lib/browser-setup.js';
+import { migrateBrowserServers, isPlaywrightEntry, playwrightEntry, playwrightBrowser, installBrowserCommand, PLAYWRIGHT_PKG, findChrome, browserMode, BRIDGE_EXTENSION_URL } from '../lib/browser-setup.js';
 import { findBlender, blenderSupported, blenderMcpBin, isBlenderEntry, blenderEntry, installBlenderMcp, BLENDER_ADDON_PAGE } from '../lib/blender-setup.js';
 import { ensureAuth, passwordBanner } from '../lib/auth.js';
 import { SMALLTIDE_URL, SMALLTIDE_MODEL, SMALLTIDE_CONTEXT, SMALLTIDE_DOWNLOAD_GB, defaultSmalltideHome, findSmalltideGpu, smalltideUp,
@@ -167,8 +167,27 @@ async function ensureBrowser({ canAsk }) {
       console.log(C.d(`  ${L('Skipped. ', 'スキップしました。')}${later}`));
       return;
     }
-    list.push(playwrightEntry());
+    // With Google Chrome here, Pond drives your everyday Chrome (your sign-ins; sites see a normal browser) through
+    // the Playwright MCP Bridge extension. Without it, Pond's own window.
+    const chrome = findChrome();
+    if (chrome && !chrome.chromium) {
+      console.log(`\n${L('Pond will use your own Chrome, so it is signed in where you are. One step in Chrome:', 'Pond はあなたの Chrome を使います（ログイン済みのサイトもそのまま使えます）。Chrome で1つだけ準備：')}`);
+      console.log(`  1. ${L('Add the "Playwright MCP Bridge" extension:', '拡張機能「Playwright MCP Bridge」を追加：')} ${C.c(BRIDGE_EXTENSION_URL)}`);
+      console.log(`  2. ${L('Click the extension and copy its token (optional — without it Chrome asks "allow?" each time Pond connects).', '拡張機能のアイコンを押してトークンをコピー（任意。なしでも動きますが、Pond が接続するたびに Chrome が許可を求めます）。')}`);
+      const token = (await ask(L('Paste the token (Enter to skip)', 'トークンを貼り付け（Enter でスキップ）'), '')).trim();
+      list.push(playwrightEntry({ mode: 'chrome', token }));
+    } else {
+      list.push(playwrightEntry());
+    }
     saveMcp(list);
+  }
+  const entry = list.find(isPlaywrightEntry);
+  if (browserMode(entry) === 'chrome') {
+    process.stdout.write(C.d(L('Downloading the browser tools (one-time)… ', 'ブラウザツールをダウンロード中（初回のみ）… ')));
+    const warm = npx(['-y', PLAYWRIGHT_PKG, '--version'], { encoding: 'utf8', timeout: 180000 });
+    console.log(warm.status === 0 ? C.g(L('done', '完了')) : C.y(L('skipped (Pond will fetch them when first needed)', 'スキップ（最初に必要になったときに取得します）')));
+    console.log(`${C.g('✓')} ${L('Browser automation on (your Chrome, through the extension). Switch to a separate Pond window any time: Agent Hub → MCP & API → Browser.', 'ブラウザ操作オン（あなたの Chrome・拡張機能経由）。Pond 専用ウィンドウへの切り替え：エージェントハブ → MCP と API → ブラウザ。')}`);
+    return;
   }
   const browser = playwrightBrowser();
   process.stdout.write(C.d(L('Downloading the browser tools (one-time)… ', 'ブラウザツールをダウンロード中（初回のみ）… ')));

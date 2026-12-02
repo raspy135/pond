@@ -28,7 +28,7 @@ machine, with your model. One Node.js process serves a web app you can install o
 - Knows when to stay quiet: a do-not-disturb window means no "all clear" check-ins with nothing to act on.
 
 **Gets things done**
-- Drives a real browser through Microsoft's Playwright MCP server — e.g. "unsubscribe me from these promos".
+- Drives a real browser through Microsoft's Playwright MCP server — e.g. "unsubscribe me from these promos". With Chrome installed, setup points it at your own Chrome (via the Playwright MCP Bridge extension), so it is signed in where you are.
 - Works in your open Blender scenes (Blender 5.1+) through the official Blender Lab MCP server — setup offers it when Blender is installed.
 - Looks at images: image files, its own charts, and browser / Blender screenshots (with a vision-capable model).
 - Runs Python, reads and writes files, searches the web, schedules recurring routines and watches pages / feeds.
