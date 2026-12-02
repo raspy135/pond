@@ -89,8 +89,12 @@
   Set-Location $Dir
 
   # 3) Configure
+  # Setup makes the first login password and hands it over in this file; it's shown as the very last thing below.
+  $pwFile = Join-Path ([IO.Path]::GetTempPath()) ('pond-pw-' + [guid]::NewGuid().ToString('N'))
+  $env:POND_PASSWORD_FILE = $pwFile
   # An update keeps every setting: no questions, just new Python packages and the like.
   if ($Updating) { node scripts/setup.mjs --yes --update } elseif ($env:POND_NONINTERACTIVE) { node scripts/setup.mjs --yes } else { node scripts/setup.mjs }
+  Remove-Item Env:POND_PASSWORD_FILE -ErrorAction SilentlyContinue
 
   # 4) Desktop shortcut
   try {
@@ -120,5 +124,20 @@
   } else {
     Say (T 'Installed in {0} - starting Pond...' '{0} \u306b\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u3057\u307e\u3057\u305f\u3002Pond \u3092\u8d77\u52d5\u3057\u307e\u3059...' $Dir)
     Start-Process -FilePath (Join-Path $Dir 'start.bat') -WorkingDirectory $Dir
+  }
+
+  # 6) The first login password, last, so nothing scrolls it away
+  if (Test-Path -LiteralPath $pwFile) {
+    $pw = (Get-Content -LiteralPath $pwFile -Raw).Trim()
+    Remove-Item -LiteralPath $pwFile -Force -ErrorAction SilentlyContinue
+    if ($pw) {
+      Write-Host ''
+      Write-Host ('  ' + (T 'Your Pond login password (shown once - write it down):' 'Pond \u306e\u30ed\u30b0\u30a4\u30f3\u30d1\u30b9\u30ef\u30fc\u30c9\uff08\u8868\u793a\u306f\u4eca\u56de\u3060\u3051\u3067\u3059\u3002\u63a7\u3048\u3066\u304a\u3044\u3066\u304f\u3060\u3055\u3044\uff09\uff1a')) -ForegroundColor Cyan
+      Write-Host ''
+      Write-Host ('      ' + $pw) -ForegroundColor Yellow
+      Write-Host ''
+      Write-Host ('  ' + (T 'Sign in at http://localhost:{0} - forgot it? Run node scripts/reset-password.mjs in {1}' 'http://localhost:{0} \u3067\u30b5\u30a4\u30f3\u30a4\u30f3 \u2014 \u5fd8\u308c\u305f\u3089 {1} \u3067 node scripts/reset-password.mjs \u3092\u5b9f\u884c' $port $Dir))
+      Write-Host ''
+    }
   }
 }

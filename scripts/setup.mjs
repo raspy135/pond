@@ -58,8 +58,13 @@ if (createdEnv) console.log(C.g(L('✓ Created .env', '✓ .env を作成しま�
 
 // ---------- login password (first install only) ----------
 // Made now, shown last (whichever way setup ends), so it isn't scrolled away by the steps below.
+// The installer passes POND_PASSWORD_FILE and shows it itself, as the very last thing it prints.
 const firstPassword = await ensureAuth();
-if (firstPassword) process.on('exit', () => console.log(passwordBanner(firstPassword, { port: Number(getEnv('PORT')) || 8787, lang: LANG })));
+let handedOver = false;
+if (firstPassword && process.env.POND_PASSWORD_FILE) {
+  try { writeFileSync(process.env.POND_PASSWORD_FILE, firstPassword, { mode: 0o600 }); handedOver = true; } catch { /* show it here instead */ }
+}
+if (firstPassword && !handedOver) process.on('exit', () => console.log(passwordBanner(firstPassword, { port: Number(getEnv('PORT')) || 8787, lang: LANG })));
 
 // ---------- model server probing ----------
 async function listModels(baseUrl, apiKey) {
@@ -407,7 +412,7 @@ async function setupSearch({ canAsk }) {
     if (r.fallbackFrom === 'tavily') console.log(C.y(L(`  ⚠ Tavily didn't answer (${r.note || 'check the key'}) — using ${name} for now. Change the key in Agent Hub → MCP & API.`, `  ⚠ Tavily が応答しませんでした（${r.note || 'キーを確認してください'}）。今は ${name} を使います。キーはエージェントハブ → MCP & API で変更できます。`)));
     else console.log(C.g(L(`  ✓ Web search works (${name})`, `  ✓ Web 検索が使えます（${name}）`)));
   } catch (err) {
-    console.log(C.y(L(`  ⚠ Web search didn't work just now (${String(err?.message || err).slice(0, 120)}). Pond can still use the browser; try Agent Hub → MCP & API → Test search later.`, `  ⚠ 今は Web 検索ができませんでした（${String(err?.message || err).slice(0, 120)}）。ブラウザ操作は使えます。あとでエージェントハブ → MCP & API → 検索テストで確認してください。`)));
+    console.log(C.y(L(`  ⚠ Web search didn't work just now (${String(err?.message || err).slice(0, 220)}). Pond can still use the browser; try Agent Hub → MCP & API → Test search later.`, `  ⚠ 今は Web 検索ができませんでした（${String(err?.message || err).slice(0, 220)}）。ブラウザ操作は使えます。あとでエージェントハブ → MCP & API → 検索テストで確認してください。`)));
   }
 }
 

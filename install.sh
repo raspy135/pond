@@ -74,6 +74,8 @@ main() {
   fi
   cd "$DIR"
 
+  # Setup makes the first login password and hands it over in this file; show_password prints it last.
+  local PWFILE; PWFILE="$(mktemp 2>/dev/null || echo "/tmp/pond-pw-$$")"; export POND_PASSWORD_FILE="$PWFILE"
   # 3) Configure (interactive when a terminal is available, even under `curl | bash`). An update keeps every setting.
   if [ -n "$UPDATING" ]; then
     node scripts/setup.mjs --yes --update
@@ -84,14 +86,28 @@ main() {
     node scripts/setup.mjs --yes
   fi
 
+  unset POND_PASSWORD_FILE
+  show_password() {
+    if [ -s "$PWFILE" ]; then
+      printf '\n  \033[36m%s\033[0m\n\n      \033[1;33m%s\033[0m\n\n  %s\n\n' \
+        "$(t "Your Pond login password (shown once — write it down):" "Pond のログインパスワード（表示は今回だけです。控えておいてください）：")" \
+        "$(cat "$PWFILE")" \
+        "$(t "Sign in at http://localhost:$PORT — forgot it? Run node scripts/reset-password.mjs in $DIR" "http://localhost:$PORT でサインイン — 忘れたら $DIR で node scripts/reset-password.mjs を実行")"
+    fi
+    rm -f "$PWFILE"
+  }
+
   # 4) Start
   local PORT; PORT="$(grep -E '^PORT=' .env 2>/dev/null | head -1 | cut -d= -f2 | sed 's/#.*//; s/[[:space:]]//g')"; PORT="${PORT:-8787}"
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
     say "$(t "Pond is running on port $PORT — stop it (Ctrl+C in its window) and run $DIR/start.sh again to load this version." "Pond はポート $PORT で起動中です。この版を読み込むには、Pond を止めて（その窓で Ctrl+C）$DIR/start.sh をもう一度実行してください。")"
+    show_password
   elif [ -n "${POND_NO_START:-}" ]; then
     say "$(t "Installed. Start it with:" "インストール完了。起動するには:") $DIR/start.sh"
+    show_password
   else
     say "$(t "Installed in $DIR — next time just run:" "$DIR にインストールしました。次回からはこれだけで起動します:") $DIR/start.sh"
+    show_password
     exec bash ./start.sh
   fi
 }
