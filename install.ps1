@@ -19,7 +19,9 @@
   $Ja = $Lang -like 'ja*'
   $env:POND_LANG = if ($Ja) { 'ja' } else { 'en' }  # setup.mjs saves it to .env
   # Japanese text is kept as \u escapes so this file stays ASCII (PowerShell 5.1 misreads BOM-less UTF-8 files).
-  function T($en, $ja) { $s = if ($Ja) { [regex]::Unescape($ja) } else { $en }; if ($args.Count) { $s -f $args } else { $s } }
+  # Only \uXXXX is decoded, so paths like {0}\start.bat in the text stay as they are.
+  $uEsc = [System.Text.RegularExpressions.MatchEvaluator] { param($m) [string][char][Convert]::ToInt32($m.Groups[1].Value, 16) }
+  function T($en, $ja) { $s = if ($Ja) { [regex]::Replace($ja, '\\u([0-9A-Fa-f]{4})', $uEsc) } else { $en }; if ($args.Count) { $s -f $args } else { $s } }
   function Say($m)  { Write-Host "[pond] $m" -ForegroundColor Cyan }
   function Fail($m) { Write-Host "[pond] $m" -ForegroundColor Red; throw $m }  # throw (not exit) so `| iex` doesn't close the window
   function NodeOk { try { $v = & node -p "process.versions.node.split('.')[0]" 2>$null; return ([int]$v -ge 18) } catch { return $false } }
