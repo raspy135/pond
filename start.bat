@@ -1,5 +1,4 @@
 @echo off
-REM Pond — open the app and start the server
+REM Pond — start the server; it opens the app in your browser once it is ready
 cd /d "%~dp0"
-start "" http://localhost:8787
-node server.js
+node server.js --open

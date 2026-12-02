@@ -33,6 +33,7 @@ import { markTurnCancelled,
   compactSessionBefore,
 } from './lib/storage.js';
 import { isSmalltideUrl, smalltideUp, startSmalltide } from './lib/smalltide.js';
+import { openBrowser } from './lib/open-browser.js';
 import { findTailscale, servedUrl } from './lib/tailscale.js';
 import { listWorkspaces, getWorkspace, createWorkspace, renameWorkspace, deleteWorkspace } from './lib/workspaces.js';
 import {
@@ -1544,6 +1545,8 @@ server.listen(CONFIG.port, CONFIG.host, () => {
   console.log(`    File root: ${CONFIG.fsRoot}`);
   console.log(`    Pond Share: ${CONFIG.shareDir}  →  /share/\n`);
   ensureShareDir();
+  // start.bat / start.sh: open the app now that it's actually listening, on the configured port.
+  if (process.argv.includes('--open')) openBrowser(`http://localhost:${CONFIG.port}`);
 });
 
 startProactiveLoops();
