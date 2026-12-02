@@ -5,3 +5,4 @@
 *.ps1  text eol=crlf
 *.png  binary
 *.ico  binary
+.env.example text eol=lf

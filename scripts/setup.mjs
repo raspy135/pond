@@ -38,11 +38,14 @@ if (createdEnv) {
   if (existsSync(EXAMPLE)) copyFileSync(EXAMPLE, ENV);
   else writeFileSync(ENV, 'OPENAI_API_KEY=\nOPENAI_BASE_URL=https://api.openai.com/v1\nMODEL=gpt-4o-mini\nPORT=8787\n');
 }
-let envText = readFileSync(ENV, 'utf8');
+// Work in LF: a CRLF .env (git on Windows checks .env.example out that way) made ^ match after a lone \r,
+// so keys got glued onto the line above and the app never saw them.
+let envText = readFileSync(ENV, 'utf8').replace(/\r\n?/g, '\n');
 const getEnv = (k) => envText.match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1]?.replace(/\s+#.*$/, '').trim() ?? '';
 const setEnv = (k, v) => {
   const line = `${k}=${v}`;
-  envText = new RegExp(`^#?\\s*${k}=.*$`, 'm').test(envText) ? envText.replace(new RegExp(`^#?\\s*${k}=.*$`, 'm'), line) : `${envText.replace(/\n*$/, '\n')}${line}\n`;
+  const re = new RegExp(`^#?[ \\t]*${k}=.*$`, 'm'); // [ \t], not \s: \s would run across line breaks
+  envText = re.test(envText) ? envText.replace(re, line) : `${envText.replace(/\n*$/, '\n')}${line}\n`;
 };
 const save = () => writeFileSync(ENV, envText);
 
