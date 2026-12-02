@@ -58,6 +58,7 @@ main() {
   say "$(t "Using" "使用する Python:") $(python3 --version)"
 
   # 2) Download or update Pond (keeps .env and data/)
+  local UPDATING=; [ -f "$DIR/.env" ] && UPDATING=1
   if [ -n "${POND_SOURCE_DIR:-}" ]; then
     say "$(t "Copying from" "コピー元:") $POND_SOURCE_DIR…"; mkdir -p "$DIR"
     (cd "$POND_SOURCE_DIR" && tar --exclude=./data --exclude=./.env --exclude=./.git --exclude=./node_modules --exclude=./.venv --exclude='./.backup*' -cf - .) | (cd "$DIR" && tar -xf -)
@@ -68,11 +69,15 @@ main() {
   else
     say "$(t "Downloading Pond to" "Pond をダウンロード中:") $DIR…"; mkdir -p "$DIR"
     curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" | tar -xz --strip-components=1 -C "$DIR"
+    # Which commit this is, so Pond can tell when a newer one is out (git installs use git for that)
+    curl -fsSL "https://api.github.com/repos/$REPO/commits/$BRANCH" 2>/dev/null | grep -m1 '"sha"' | cut -d'"' -f4 > "$DIR/.pond-version" || true
   fi
   cd "$DIR"
 
-  # 3) Configure (interactive when a terminal is available, even under `curl | bash`)
-  if [ -z "${POND_NONINTERACTIVE:-}" ] && { exec 3</dev/tty; } 2>/dev/null; then
+  # 3) Configure (interactive when a terminal is available, even under `curl | bash`). An update keeps every setting.
+  if [ -n "$UPDATING" ]; then
+    node scripts/setup.mjs --yes --update
+  elif [ -z "${POND_NONINTERACTIVE:-}" ] && { exec 3</dev/tty; } 2>/dev/null; then
     exec 3<&-
     node scripts/setup.mjs < /dev/tty
   else
@@ -82,7 +87,7 @@ main() {
   # 4) Start
   local PORT; PORT="$(grep -E '^PORT=' .env 2>/dev/null | head -1 | cut -d= -f2 | sed 's/#.*//; s/[[:space:]]//g')"; PORT="${PORT:-8787}"
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
-    say "$(t "Pond is already running on port $PORT — restart it to load this version." "Pond はポート $PORT で起動中です。この版を読み込むには再起動してください。")"
+    say "$(t "Pond is running on port $PORT — stop it (Ctrl+C in its window) and run $DIR/start.sh again to load this version." "Pond はポート $PORT で起動中です。この版を読み込むには、Pond を止めて（その窓で Ctrl+C）$DIR/start.sh をもう一度実行してください。")"
   elif [ -n "${POND_NO_START:-}" ]; then
     say "$(t "Installed. Start it with:" "インストール完了。起動するには:") $DIR/start.sh"
   else

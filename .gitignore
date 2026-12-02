@@ -10,3 +10,6 @@ asar-search-files.txt
 test/asar-*
 test/asar-search-files.txt
 .playwright-mcp/
+
+# commit a zip install came from (written by the installer, read by the update check)
+.pond-version

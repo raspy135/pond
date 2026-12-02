@@ -425,6 +425,15 @@ async function finish({ canAsk }) {
   process.exit(0);
 }
 
+if (!interactive && args.update) {
+  // Updating an existing install (the installer passes --update): keep every setting, just bring the environment up to date.
+  console.log(C.g(L('✓ Updated — your settings and chats are kept.', '✓ 更新しました。設定と履歴はそのままです。')));
+  await ensurePython();
+  await ensureBrowser({ canAsk: false });
+  await ensureBlender({ canAsk: false });
+  process.exit(0);
+}
+
 if (!interactive) {
   if (process.env.POND_SMALLTIDE === '1' && !args['base-url']) await setupSmalltide();
   else if (!args['base-url']) console.log(C.d(L('Skipping interactive setup (no terminal). Edit .env or use Agent Hub → LLM Engine later.', '対話式のセットアップはスキップしました（ターミナルがありません）。あとで .env を編集するか、エージェントハブ → LLMエンジンで設定してください。')));

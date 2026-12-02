@@ -55,6 +55,7 @@
   }
 
   # 2) Download or update Pond (keeps .env and data\)
+  $Updating = Test-Path (Join-Path $Dir '.env')
   $git = Get-Command git -ErrorAction SilentlyContinue
   if ($env:POND_SOURCE_DIR) {
     Say (T 'Copying from {0}...' '\u30b3\u30d4\u30fc\u4e2d: {0}...' $env:POND_SOURCE_DIR)
@@ -82,11 +83,14 @@
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
     Get-ChildItem -LiteralPath $src.FullName -Force | Copy-Item -Destination $Dir -Recurse -Force
     Remove-Item -LiteralPath $tmp -Recurse -Force
+    # Which commit this is, so Pond can tell when a newer one is out (git installs use git for that)
+    try { $sha = (Invoke-RestMethod "https://api.github.com/repos/$Repo/commits/$Branch" -Headers @{ 'User-Agent' = 'pond-installer' }).sha; if ($sha) { Set-Content -LiteralPath (Join-Path $Dir '.pond-version') -Value $sha -Encoding ascii } } catch { }
   }
   Set-Location $Dir
 
   # 3) Configure
-  if ($env:POND_NONINTERACTIVE) { node scripts/setup.mjs --yes } else { node scripts/setup.mjs }
+  # An update keeps every setting: no questions, just new Python packages and the like.
+  if ($Updating) { node scripts/setup.mjs --yes --update } elseif ($env:POND_NONINTERACTIVE) { node scripts/setup.mjs --yes } else { node scripts/setup.mjs }
 
   # 4) Desktop shortcut
   try {
@@ -110,7 +114,7 @@
   $running = $false
   try { $running = [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) } catch { }
   if ($running) {
-    Say (T 'Pond is already running on port {0} - restart it (rebuild.bat) to load this version.' 'Pond \u306f\u30dd\u30fc\u30c8 {0} \u3067\u8d77\u52d5\u4e2d\u3067\u3059\u3002\u3053\u306e\u7248\u3092\u8aad\u307f\u8fbc\u3080\u306b\u306f\u518d\u8d77\u52d5\uff08rebuild.bat\uff09\u3057\u3066\u304f\u3060\u3055\u3044\u3002' $port)
+    Say (T 'Pond is running on port {0} - close its window and start it again (desktop shortcut) to load this version.' 'Pond \u306f\u30dd\u30fc\u30c8 {0} \u3067\u8d77\u52d5\u4e2d\u3067\u3059\u3002\u3053\u306e\u7248\u3092\u8aad\u307f\u8fbc\u3080\u306b\u306f\u3001Pond \u306e\u7a93\u3092\u9589\u3058\u3066\u8d77\u52d5\u3057\u76f4\u3057\u3066\u304f\u3060\u3055\u3044\uff08\u30c7\u30b9\u30af\u30c8\u30c3\u30d7\u306e\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8\uff09\u3002' $port)
   } elseif ($env:POND_NO_START) {
     Say (T 'Installed. Start it with the desktop shortcut or {0}\start.bat' '\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u5b8c\u4e86\u3002\u30c7\u30b9\u30af\u30c8\u30c3\u30d7\u306e\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8\u304b {0}\start.bat \u3067\u8d77\u52d5\u3057\u307e\u3059\u3002' $Dir)
   } else {
