@@ -3429,6 +3429,7 @@ function adoptSavedTurn(data, key) {
   if (!rc.liveTail || attachedTurn || data.activeTurn) return null;
   if (!data.sessionId || data.sessionId !== rc.sessionId || data.sessionId !== currentSessionId) return null;
   const msgs = data.messages || [];
+  if (msgs.length < rc.count) return null; // the chat was emptied (a routine's new run): redraw
   const tail = msgs.slice(rc.count);
   const turnPart = rc.expectUser ? tail.slice(1) : tail;
   if (rc.expectUser && tail.length && !(tail[0].role === 'user' && !tail[0].toolImage)) return null;

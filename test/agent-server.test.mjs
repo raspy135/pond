@@ -418,6 +418,26 @@ try {
   createdIds.jobs.push(jobRes.job.id);
   console.log('   ✓ Scheduled jobs API OK');
 
+  // A routine's chat holds only its latest run: each run empties it first.
+  const runJobOnce = async () => {
+    const before = (await fetch(`${base}/api/jobs`).then((r) => r.json())).jobs.find((j) => j.id === jobRes.job.id)?.lastRunAt || '';
+    await fetch(`${base}/api/jobs/${jobRes.job.id}/run`, { method: 'POST' });
+    for (let i = 0; i < 100; i++) {
+      const j = (await fetch(`${base}/api/jobs`).then((r) => r.json())).jobs.find((x) => x.id === jobRes.job.id);
+      if (j?.lastRunAt && j.lastRunAt !== before && j.sessionId) return j;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('routine run did not finish');
+  };
+  await runJobOnce();
+  await new Promise((r) => setTimeout(r, 1100)); // a new run gets a different lastRunAt
+  const ranJob = await runJobOnce();
+  const routineChat = await fetch(`${base}/api/conversation?session=${ranJob.sessionId}`).then((r) => r.json());
+  const runStarts = (routineChat.messages || []).filter((m) => m.role === 'user' && /Routine run/.test(String(m.content)));
+  assert.equal(runStarts.length, 1, 'routine chat keeps only the latest run');
+  assert.ok(routineChat.messages.some((m) => m.role === 'assistant' && m.tag === 'Routine'), 'latest run result is in the routine chat');
+  console.log('   ✓ Routine chat is cleared before each run OK');
+
   // Test Watchers CRUD
   const watchRes = await fetch(`${base}/api/watches`, {
     method: 'POST',
