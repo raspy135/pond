@@ -612,11 +612,11 @@ body {
 .msg-body li { margin: 2px 0; line-height: 1.5; }
 .msg-body code {
   background: var(--panel-2); border: 1px solid var(--border);
-  border-radius: 6px; padding: 1px 6px; font-size: .85em;
+  border-radius: 3px; padding: 1px 6px; font-size: .85em;
   font-family: ui-monospace, Consolas, monospace;
 }
 .msg-body pre {
-  background: var(--code-bg); border: 1px solid var(--border); border-radius: 12px;
+  background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px;
   padding: 12px 14px; overflow-x: auto; margin: 0 0 8px; white-space: pre;
 }
 .msg-body pre code { background: none; border: none; padding: 0; font-size: .82rem; }
