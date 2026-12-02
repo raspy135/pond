@@ -2700,7 +2700,7 @@ $('#testSearchBtn').addEventListener('click', async () => {
   const out = $('#searchTestResult');
   out.textContent = 'Searching…';
   const r = await fetch('/api/search/test', { method: 'POST' }).then((x) => x.json()).catch(() => ({ ok: false, error: 'offline' }));
-  const name = { tavily: 'Tavily', deepseek: 'DeepSeek', searxng: 'SearXNG', bing: 'Bing', duckduckgo: 'DuckDuckGo' };
+  const name = { tavily: 'Tavily', deepseek: 'DeepSeek', searxng: 'SearXNG', bing: 'Bing', duckduckgo: 'DuckDuckGo', news: 'Google News' };
   if (r.ok) out.textContent = `✓ ${name[r.backend] || r.backend} — ${r.count} result${r.count === 1 ? '' : 's'} (${r.ms} ms)`;
   else if (r.fallbackFrom) out.textContent = `✗ ${name[r.fallbackFrom] || r.fallbackFrom} failed, used ${name[r.backend] || r.backend} instead — ${r.note || ''}`;
   else out.textContent = `✗ ${r.backend ? `${name[r.backend] || r.backend}: ` : ''}${r.error || 'search failed'}${r.backend === 'bing' || r.backend === 'duckduckgo' ? ' (no key needed, but it needs internet access)' : ''}`;

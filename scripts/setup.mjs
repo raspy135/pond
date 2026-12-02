@@ -400,7 +400,7 @@ async function setupRemote({ canAsk }) {
 async function setupSearch({ canAsk }) {
   let key = getEnv('TAVILY_API_KEY');
   if (canAsk && !key) {
-    console.log(`\n${C.c(L('Web search', 'Web 検索'))} — ${L('works without a key (Bing, then DuckDuckGo). A Tavily API key gives cleaner results (free tier at tavily.com).', 'キーなしでも使えます（Bing → DuckDuckGo）。Tavily の API キーがあると結果がきれいになります（tavily.com に無料枠あり）。')}`);
+    console.log(`\n${C.c(L('Web search', 'Web 検索'))} — ${L('works without a key (DuckDuckGo, then Bing; Google News for news). A Tavily API key gives cleaner results (free tier at tavily.com).', 'キーなしでも使えます（DuckDuckGo → Bing、ニュースは Google News）。Tavily の API キーがあると結果がきれいになります（tavily.com に無料枠あり）。')}`);
     key = await askSecret(L('  Tavily API key (Enter to skip):', '  Tavily の API キー（Enter でスキップ）：'));
     if (key) { setEnv('TAVILY_API_KEY', key); save(); }
   }
@@ -411,7 +411,7 @@ async function setupSearch({ canAsk }) {
     CONFIG.language = LANG;
     if (key) CONFIG.search.tavilyApiKey = key;
     const r = await Promise.race([webSearch('weather', 3), new Promise((_, no) => setTimeout(() => no(new Error('timed out')), 20_000))]);
-    const name = { tavily: 'Tavily', searxng: 'SearXNG', deepseek: 'DeepSeek', bing: 'Bing', duckduckgo: 'DuckDuckGo' }[r.backend] || r.backend;
+    const name = { tavily: 'Tavily', searxng: 'SearXNG', deepseek: 'DeepSeek', bing: 'Bing', duckduckgo: 'DuckDuckGo', news: 'Google News' }[r.backend] || r.backend;
     if (r.fallbackFrom === 'tavily') console.log(C.y(L(`  ⚠ Tavily didn't answer (${r.note || 'check the key'}) — using ${name} for now. Change the key in Agent Hub → MCP & API.`, `  ⚠ Tavily が応答しませんでした（${r.note || 'キーを確認してください'}）。今は ${name} を使います。キーはエージェントハブ → MCP & API で変更できます。`)));
     else console.log(C.g(L(`  ✓ Web search works (${name})`, `  ✓ Web 検索が使えます（${name}）`)));
   } catch (err) {
