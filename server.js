@@ -31,6 +31,7 @@ import { markTurnCancelled,
   logActivity,
   compactSessionBefore,
 } from './lib/storage.js';
+import { isSmalltideUrl, smalltideUp, startSmalltide } from './lib/smalltide.js';
 import {
   CONFIG,
   isKeyConfigured,
@@ -1479,11 +1480,19 @@ ensureThree(); // latest three.js from npm, in the background (3D requests wait 
 await initMcpServers();
 
 const bootLlm = await resolveProfile();
+// SmallTide installed by setup (SMALLTIDE_HOME): start it with Pond when the chat model runs on it and it isn't up.
+let smalltideNote = '';
+if (CONFIG.smalltideHome && isSmalltideUrl(bootLlm.baseUrl)) {
+  if (await smalltideUp()) smalltideNote = 'running';
+  else if (startSmalltide(CONFIG.smalltideHome, path.join(DATA, 'smalltide.log'))) smalltideNote = 'starting — loading the model can take a minute (log: data/smalltide.log)';
+  else smalltideNote = `not found in ${CONFIG.smalltideHome}`;
+}
 server.listen(CONFIG.port, () => {
   console.log(`\n  ● ${CONFIG.assistantName} (Pond v0.2 — Advanced Autonomous Agent Server)`);
   console.log(`    UI:        http://localhost:${CONFIG.port}`);
   console.log(`    OpenAI API:http://localhost:${CONFIG.port}/api/v1/chat/completions`);
   console.log(`    Model:     ${bootLlm.model} @ ${bootLlm.baseUrl} (profile: ${bootLlm.profileKey}, ctx: ${Math.round(bootLlm.contextLength / 1000)}k, effort: ${bootLlm.reasoningEffort || 'default'})`);
+  if (smalltideNote) console.log(`    SmallTide: ${smalltideNote}`);
   console.log(`    LLM JSON:  data/llm.json`);
   console.log(`    Key:       ${bootLlm.keyConfigured ? 'configured' : 'NOT SET — copy .env.example to .env or edit data/llm.json'}`);
   console.log(`    Proactive: ${CONFIG.proactive.enabled ? `${CONFIG.proactive.aggressiveness.toUpperCase()} (every ${CONFIG.proactive.intervalMin}m, min gap ${CONFIG.proactive.minGapMin}m)` : 'off'}`);

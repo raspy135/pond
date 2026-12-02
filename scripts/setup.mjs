@@ -7,11 +7,14 @@
 import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
+import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { migrateBrowserServers, isPlaywrightEntry, playwrightEntry, playwrightBrowser, installBrowserCommand, PLAYWRIGHT_PKG } from '../lib/browser-setup.js';
 import { findBlender, blenderSupported, blenderMcpBin, isBlenderEntry, blenderEntry, installBlenderMcp, BLENDER_ADDON_PAGE } from '../lib/blender-setup.js';
 import { ensureAuth, passwordBanner } from '../lib/auth.js';
+import { SMALLTIDE_URL, SMALLTIDE_MODEL, SMALLTIDE_CONTEXT, SMALLTIDE_DOWNLOAD_GB, defaultSmalltideHome, findSmalltideGpu, smalltideUp,
+  smalltideInstalled, installSmalltide, startSmalltide, waitForSmalltide, isSmalltideUrl } from '../lib/smalltide.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENV = path.join(ROOT, '.env');
@@ -193,12 +196,157 @@ async function ensureBlender({ canAsk }) {
   console.log(L('  Also turn on Preferences → System → Network → Allow Online Access. Keep Blender open while Pond works in it.', '  さらに Preferences → System → Network → Allow Online Access をオンにしてください。Pond が作業している間は Blender を開いたままにします。'));
 }
 
-if (!interactive) {
-  if (!args['base-url']) console.log(C.d(L('Skipping interactive setup (no terminal). Edit .env or use Agent Hub → LLM Engine later.', '対話式のセットアップはスキップしました（ターミナルがありません）。あとで .env を編集するか、エージェントハブ → LLMエンジンで設定してください。')));
+// ---------- SmallTide (optional): Inkling-2-Mini on this PC's own GPU, installed with SmallTide's installer ----------
+// On a first install the model goes into .env (the app builds data/llm.json from it on first start); on a re-run
+// data/llm.json already exists, so SmallTide becomes a profile there and the other profiles stay as they are.
+function useSmalltideProfile() {
+  const file = path.join(DATA_DIR, 'llm.json');
+  if (!existsSync(file)) {
+    applyConfig({ baseUrl: SMALLTIDE_URL, apiKey: '', model: SMALLTIDE_MODEL });
+    if (!getEnv('LLM_CONTEXT_LENGTH')) { setEnv('LLM_CONTEXT_LENGTH', String(SMALLTIDE_CONTEXT)); save(); }
+    return;
+  }
+  const cfg = JSON.parse(readFileSync(file, 'utf8'));
+  cfg.profiles = cfg.profiles || {};
+  cfg.profiles.smalltide = {
+    label: 'SmallTide (Inkling-2-Mini)', baseUrl: SMALLTIDE_URL, apiKey: 'none', model: SMALLTIDE_MODEL,
+    contextLength: SMALLTIDE_CONTEXT, reasoningEffort: '', temperature: null, maxTokens: null,
+    inputTypes: ['text', 'image'], extraHeaders: {}, extraBody: {}, ...(cfg.profiles.smalltide || {}),
+  };
+  cfg.activeProfile = 'smalltide';
+  writeFileSync(file, JSON.stringify(cfg, null, 2));
+}
+async function setupSmalltide({ yes }) {
+  const home = getEnv('SMALLTIDE_HOME') || process.env.SMALLTIDE_HOME || defaultSmalltideHome();
+  if (!smalltideInstalled(home)) {
+    console.log(`\n${C.c(L('Installing SmallTide… (the model download takes a while)', 'SmallTide をインストール中…（モデルのダウンロードに時間がかかります）'))}`);
+    if (!installSmalltide({ home, lang: LANG, yes })) {
+      console.log(C.y(L('SmallTide was not installed. You can connect another model server instead.', 'SmallTide はインストールされませんでした。代わりに別のモデルサーバーをつなげます。')));
+      return false;
+    }
+  }
+  setEnv('SMALLTIDE_HOME', home); save();
+  useSmalltideProfile();
+  if (!(await smalltideUp())) {
+    startSmalltide(home, path.join(DATA_DIR, 'smalltide.log'));
+    process.stdout.write(C.d(L('Starting SmallTide and loading the model… ', 'SmallTide を起動してモデルを読み込み中… ')));
+    const ready = await waitForSmalltide(10 * 60_000, () => process.stdout.write(C.d('.')));
+    console.log(ready ? C.g(L(' ready', ' 準備完了')) : C.y(L(' still loading — Pond connects as soon as it is ready', ' まだ読み込み中です。準備ができしだい Pond がつながります')));
+  }
+  console.log(`${C.g('✓')} ${L(`Pond uses Inkling-2-Mini on SmallTide (${SMALLTIDE_URL}) and starts it together with Pond.`, `Pond は SmallTide の Inkling-2-Mini（${SMALLTIDE_URL}）を使い、Pond と一緒に起動します。`)}`);
+  return true;
+}
+
+// ---------- Email (optional): Gmail with an app password, or Microsoft 365 / Outlook with Microsoft sign-in ----------
+function openUrl(url) {
+  try {
+    const [cmd, a] = process.platform === 'win32' ? ['explorer.exe', [url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+    const child = spawn(cmd, a, { detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => {});
+    child.unref();
+  } catch { /* no browser: the URL is printed too */ }
+}
+// Signs in over IMAP and out again, to check an address + app password before saving them.
+function imapLogin({ host, port = 993, user, pass }) {
+  return new Promise((resolve) => {
+    let buf = '';
+    let stage = 0;
+    const q = (v) => `"${String(v).replace(/(["\\])/g, '\\$1')}"`;
+    const sock = tls.connect({ host, port, servername: host });
+    const done = (ok, msg = '') => { sock.destroy(); resolve({ ok, msg }); };
+    sock.setTimeout(20000, () => done(false, 'timeout'));
+    sock.on('error', (e) => done(false, e.code || e.message));
+    sock.on('data', (d) => {
+      buf += d.toString('utf8');
+      if (stage === 0 && /^\* (OK|PREAUTH)/m.test(buf)) { stage = 1; buf = ''; sock.write(`a1 LOGIN ${q(user)} ${q(pass)}\r\n`); return; }
+      const m = stage === 1 && buf.match(/^a1 (OK|NO|BAD)\s*(.*)$/m);
+      if (m) { sock.write('a2 LOGOUT\r\n'); done(m[1] === 'OK', m[2].trim()); }
+    });
+  });
+}
+function readData(name) { try { return JSON.parse(readFileSync(path.join(DATA_DIR, name), 'utf8')); } catch { return null; } }
+const emailConfigured = () => Boolean((getEnv('IMAP_HOST') && getEnv('IMAP_PASS')) || readData('ms365.json')?.enabled || readData('settings.json')?.email?.imapUser);
+async function setupGmail() {
+  console.log(L('  Gmail needs an app password (it needs 2-Step Verification on your Google account).', '  Gmail には「アプリ パスワード」が必要です（Google アカウントで2段階認証をオンにしておく必要があります）。'));
+  console.log(L('  Opening https://myaccount.google.com/apppasswords — type "Pond", press Create, and copy the 16 letters.', '  https://myaccount.google.com/apppasswords を開きます。「Pond」と入力して「作成」を押し、表示された16文字をコピーしてください。'));
+  openUrl('https://myaccount.google.com/apppasswords');
+  const user = await ask(L('  Gmail address:', '  Gmail のアドレス：'), '');
+  if (!user) return;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const pass = (await askSecret(L('  App password (16 letters):', '  アプリ パスワード（16文字）：'))).replace(/\s+/g, '');
+    if (!pass) break;
+    process.stdout.write(C.d(L('  Checking… ', '  確認中… ')));
+    const r = await imapLogin({ host: 'imap.gmail.com', user, pass });
+    if (r.ok) {
+      const vals = { EMAIL_ENABLED: 'true', IMAP_HOST: 'imap.gmail.com', IMAP_PORT: '993', IMAP_USER: user, IMAP_PASS: pass, IMAP_TLS: 'true',
+        SMTP_HOST: 'smtp.gmail.com', SMTP_PORT: '465', SMTP_USER: user, SMTP_PASS: pass, SMTP_SECURE: 'true', EMAIL_FROM: user };
+      for (const [k, v] of Object.entries(vals)) setEnv(k, v);
+      save();
+      console.log(C.g(L(`✓ Gmail connected (${user})`, `✓ Gmail を接続しました（${user}）`)));
+      return;
+    }
+    console.log(C.y(L(`didn't work (${r.msg || 'sign-in failed'}). Check the address and the 16 letters.`, `うまくいきませんでした（${r.msg || 'サインイン失敗'}）。アドレスと16文字を確かめてください。`)));
+  }
+  console.log(C.d(L('  Skipped. Connect it later: Agent Hub → Email.', '  スキップしました。あとでエージェントハブ → メールからつなげます。')));
+}
+async function setupMicrosoft() {
+  const { startMs365DeviceLogin, getMs365State, POND_MS365_APP_ID } = await import('../lib/ms365.js');
+  let clientId = POND_MS365_APP_ID;
+  if (!clientId) {
+    console.log(L('  Microsoft sign-in needs an app ID from Microsoft Entra (one time, a few minutes): https://entra.microsoft.com →',
+      '  Microsoft のサインインには Microsoft Entra のアプリ ID が必要です（最初の一度だけ、数分）：https://entra.microsoft.com →'));
+    console.log(L('  App registrations → New registration → name it "Pond" → Register; then Authentication → Allow public client flows = Yes → Save.',
+      '  アプリの登録 → 新規登録 → 名前を「Pond」にして登録 → Authentication で Allow public client flows = Yes → 保存。'));
+    clientId = (await ask(L('  Application (client) ID (Enter to do it later in Agent Hub → Email):', '  アプリケーション（クライアント）ID（Enter であとでエージェントハブ → メールから）：'), '')).trim();
+    if (!clientId) return;
+  }
+  let info;
+  try {
+    info = await startMs365DeviceLogin({ clientId, tenantId: clientId === POND_MS365_APP_ID ? 'common' : 'organizations' });
+  } catch (err) {
+    console.log(C.y(`  ${err.message || err}`));
+    return;
+  }
+  console.log(`  ${L('Sign in at', 'サインインするページ：')} ${C.c(info.verificationUri)}   ${L('code:', 'コード：')} ${C.c(info.userCode)}`);
+  openUrl(info.verificationUri);
+  process.stdout.write(C.d(L('  Waiting for you to sign in… ', '  サインインを待っています… ')));
+  const until = Date.now() + (info.expiresIn || 900) * 1000;
+  while (Date.now() < until) {
+    await new Promise((res) => setTimeout(res, 3000));
+    const st = await getMs365State();
+    if (st.enabled && (st.accessToken || st.refreshToken)) { console.log(C.g(L(`✓ connected (${st.accountEmail || 'Microsoft'})`, `✓ 接続しました（${st.accountEmail || 'Microsoft'}）`))); return; }
+    if (st.lastError) { console.log(C.y(st.lastError)); return; }
+  }
+  console.log(C.y(L('timed out — sign in later from Agent Hub → Email.', 'タイムアウトしました。あとでエージェントハブ → メールからサインインしてください。')));
+}
+async function setupEmail() {
+  if (emailConfigured()) return;
+  console.log(`\n${L('Connect your email? Pond watches for important mail, sums it up and drafts replies.', 'メールをつなぎますか？ 大事なメールを見張って要約し、返信の下書きもします。')}`);
+  console.log(`  ${C.c('1')}) Gmail`);
+  console.log(`  ${C.c('2')}) ${L('Microsoft 365 / Outlook (work, school or personal)', 'Microsoft 365 / Outlook（仕事・学校・個人）')}`);
+  console.log(`  ${C.c('3')}) ${L('Not now (Agent Hub → Email later)', '今はしない（あとでエージェントハブ → メール）')}`);
+  const n = await ask(L('Choose', '番号を選んでください'), '3');
+  if (n === '1') await setupGmail();
+  else if (n === '2') await setupMicrosoft();
+}
+
+// ---------- the end of every path: where you live, email, Python, browser, Blender ----------
+async function finish({ canAsk }) {
+  if (canAsk && !getEnv('USER_LOCATION')) {
+    const location = await ask(L('\nYour city, for local suggestions (Enter to skip):', '\n住んでいる地域（近くの提案に使います。Enter でスキップ）：'), '');
+    if (location) applyConfig({ location });
+  }
+  if (canAsk) await setupEmail();
   await ensurePython();
-  await ensureBrowser({ canAsk: false });
-  await ensureBlender({ canAsk: false });
+  await ensureBrowser({ canAsk });
+  await ensureBlender({ canAsk });
   process.exit(0);
+}
+
+if (!interactive) {
+  if (process.env.POND_SMALLTIDE === '1' && !args['base-url']) await setupSmalltide({ yes: true });
+  else if (!args['base-url']) console.log(C.d(L('Skipping interactive setup (no terminal). Edit .env or use Agent Hub → LLM Engine later.', '対話式のセットアップはスキップしました（ターミナルがありません）。あとで .env を編集するか、エージェントハブ → LLMエンジンで設定してください。')));
+  await finish({ canAsk: false });
 }
 
 // ---------- interactive ----------
@@ -239,17 +387,30 @@ const isCloud = (u) => { try { return CLOUD.test(new URL(u).hostname); } catch {
 const hasKey = curKey && !curKey.startsWith('sk-your');
 if (curBase && curModel && (hasKey || !isCloud(curBase))) {
   const keep = (await ask(L(`Current: ${C.c(curModel)} at ${C.c(curBase)}. Keep it? (Y/n)`, `現在の設定：${C.c(curBase)} の ${C.c(curModel)}。このまま使いますか？ (Y/n)`), 'Y')).toLowerCase();
-  if (keep !== 'n') { console.log(C.g(L('✓ Keeping current model settings', '✓ 現在のモデル設定をそのまま使います'))); await ensurePython(); await ensureBrowser({ canAsk: true }); await ensureBlender({ canAsk: true }); process.exit(0); }
+  if (keep !== 'n') { console.log(C.g(L('✓ Keeping current model settings', '✓ 現在のモデル設定をそのまま使います'))); await finish({ canAsk: true }); }
 }
 
 process.stdout.write(C.d(L('Looking for local model servers… ', 'ローカルのモデルサーバーを探しています… ')));
 const found = [];
 await Promise.all(LOCAL.map(async ([name, url]) => {
   const r = await listModels(url);
-  if (r.ok) found.push({ name, url, models: r.models });
+  if (r.ok) found.push({ name: isSmalltideUrl(url) && r.models.some((m) => /inkling/i.test(m)) ? 'SmallTide' : name, url, models: r.models });
   else if (r.status === 401 || r.status === 403) found.push({ name, url, locked: true }); // running, but wants a key
 }));
 console.log(found.length ? C.g(L(`found ${found.map((f) => f.name).join(', ')}`, `見つかりました：${found.map((f) => f.name).join(', ')}`)) : L('none running', '起動中のものはありません'));
+
+// Nothing on SmallTide's port and a GPU it can use: offer to set the whole thing up.
+if (!found.some((f) => isSmalltideUrl(f.url))) {
+  const gpu = findSmalltideGpu();
+  if (gpu) {
+    console.log(`\n${C.c(L('This PC can run a model on its own GPU:', 'このPCの GPU でモデルを動かせます：'))} ${gpu.name} (${gpu.gb} GB)`);
+    console.log(L(`SmallTide runs Inkling-2-Mini (text and images) on it — free and private, nothing leaves this PC. Download: about ${SMALLTIDE_DOWNLOAD_GB} GB.`,
+      `SmallTide がこの GPU で Inkling-2-Mini（テキストと画像）を動かします。無料で、データはこのPCから出ません。ダウンロードは約 ${SMALLTIDE_DOWNLOAD_GB} GB です。`));
+    if ((await ask(L('Install SmallTide and use it? (Y/n)', 'SmallTide をインストールして使いますか？ (Y/n)'), 'Y')).toLowerCase() !== 'n') {
+      if (await setupSmalltide({ yes: false })) await finish({ canAsk: true });
+    }
+  }
+}
 
 const choices = [
   ...found.map((f) => ({ label: `${f.name} — ${f.url} ${f.locked ? C.y(L('(needs API key)', '（API キーが必要）')) : L(`(${f.models.length} model${f.models.length === 1 ? '' : 's'})`, `（モデル ${f.models.length} 個）`)}`, baseUrl: f.url, local: true, locked: f.locked, models: f.models })),
@@ -259,7 +420,7 @@ const choices = [
 ];
 choices.forEach((c, i) => console.log(`  ${C.c(String(i + 1))}) ${c.label}`));
 const pick = choices[Math.max(0, Math.min(choices.length - 1, Number(await ask(L('Choose', '番号を選んでください'), '1')) - 1))];
-if (pick.skip) { console.log(C.y(L('Skipped. Pond will start, but needs a model before it can chat.', 'スキップしました。Pond は起動しますが、チャットするにはモデルの設定が必要です。'))); await ensurePython(); await ensureBrowser({ canAsk: true }); await ensureBlender({ canAsk: true }); process.exit(0); }
+if (pick.skip) { console.log(C.y(L('Skipped. Pond will start, but needs a model before it can chat.', 'スキップしました。Pond は起動しますが、チャットするにはモデルの設定が必要です。'))); await finish({ canAsk: true }); }
 
 let baseUrl = pick.baseUrl;
 if (pick.custom) {
@@ -297,10 +458,6 @@ if (models?.length) {
 } else {
   model = await ask(L('Model name:', 'モデル名：'), pick.needsKey ? 'gpt-5-mini' : '');
 }
-const location = await ask(L('Your city, for local suggestions (Enter to skip):', '住んでいる地域（近くの提案に使います。Enter でスキップ）：'), '');
-
-applyConfig({ baseUrl, apiKey, model, location });
-console.log(`\n${C.g(L('✓ Saved to .env', '✓ .env に保存しました'))}: ${C.c(model)} — ${C.c(baseUrl)}${location ? ` · ${location}` : ''}`);
-await ensurePython();
-await ensureBrowser({ canAsk: true });
-await ensureBlender({ canAsk: true });
+applyConfig({ baseUrl, apiKey, model });
+console.log(`\n${C.g(L('✓ Saved to .env', '✓ .env に保存しました'))}: ${C.c(model)} — ${C.c(baseUrl)}`);
+await finish({ canAsk: true });

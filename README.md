@@ -79,11 +79,14 @@ The installer:
 
 1. gets Node.js 18+ if needed (winget / Homebrew / nvm),
 2. downloads Pond to `~/pond`,
-3. finds a local model server (Ollama, LM Studio, vLLM, llama.cpp) or asks for an API endpoint and lets you pick a model,
-4. gets Python 3.9+ if needed and gives Pond its own Python environment (`.venv`) with pandas, matplotlib,
+3. finds a local model server (Ollama, LM Studio, vLLM, llama.cpp) or asks for an API endpoint and lets you pick a model —
+   on Windows with a 16 GB+ NVIDIA RTX or AMD RX 9070 / 9060 card it offers to install
+   [SmallTide](https://github.com/raspy135/SmallTide) and run Inkling-2-Mini right there ([how](docs/smalltide.md)),
+4. optionally connects your email: Gmail (app password) or Microsoft 365 / Outlook (Microsoft sign-in),
+5. gets Python 3.9+ if needed and gives Pond its own Python environment (`.venv`) with pandas, matplotlib,
    openpyxl and pypdf — for data, spreadsheets, PDFs and scripts,
-5. makes your **login password** and shows it once at the end — write it down,
-6. starts Pond at **http://localhost:8787** (and adds a desktop shortcut on Windows).
+6. makes your **login password** and shows it once at the end — write it down,
+7. starts Pond at **http://localhost:8787** (and adds a desktop shortcut on Windows).
 
 On a Japanese system the installer, the app and Pond's own messages are in Japanese (`POND_LANG=ja`).
 
