@@ -372,7 +372,8 @@ async function handleNotificationJump(data) {
   const emailId = meta.emailId || data.emailId;
   closeAllDrawers();
   // the chat message comes first (it has a "New chat" button to follow up); the email pop-up only when there is none
-  if (data.category === 'approval') renderSentinelBanner();
+  if (data.category === 'browser') { if (data.sessionId) openChatAt(data.sessionId, data.messageTs || null).catch(() => {}); openLiveBrowser(); }
+  else if (data.category === 'approval') renderSentinelBanner();
   else if (data.sessionId) openChatAt(data.sessionId, data.messageTs || null).catch(() => {});
   else if (emailId) openEmailView(emailId);
   else if (data.category === 'email') openDrawer('emailDrawer');
@@ -1008,6 +1009,14 @@ function addChoiceCard(ask, { answered = false } = {}) {
   card.className = `ask-card${answered ? ' answered' : ''}`;
   card.innerHTML = `<div class="ask-box">${ask.question ? `<div class="ask-q">${escapeHtml(ask.question)}</div>` : ''}<div class="btn-group ask-opts"></div></div>`;
   const opts = card.querySelector('.ask-opts');
+  if (ask.live) { // a hand-off: they do something in the live browser first
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'btn sm primary ask-live';
+    open.innerHTML = `${icon('globe', 14)}<span>Open the browser</span>`;
+    open.onclick = () => openLiveBrowser();
+    opts.appendChild(open);
+  }
   const picked = new Set();
   const done = (text) => {
     card.classList.add('answered');
@@ -1408,6 +1417,7 @@ async function attachToTurn(turn) {
 // Commands built into the message box (shown in the / menu before skills).
 const BUILTIN_COMMANDS = [
   { name: 'compact', description: 'Summarize older messages now to free up context', builtin: true, run: compactChat },
+  { name: 'browser', description: 'Watch and control Pond’s browser — live, from your phone too', builtin: true, run: () => openLiveBrowser() },
   { name: 'install', description: 'Install a skill from GitHub: /install owner/repo (or paste "npx skills add …")', builtin: true, run: () => openHub('skills') },
   { name: 'goal', description: 'Keep working toward a goal over many replies: /goal <what done looks like> · status · pause · resume · clear · add · gate', builtin: true, args: true },
 ];
@@ -3991,6 +4001,119 @@ async function renderOnboarding() {
   messagesEl.append(card);
 }
 
+// ---------- Live browser: watch Pond's browser window and drive it — taps, typing, scrolling (lib/browser-live.js) ----------
+let liveEs = null;
+let liveFrame = { w: 1280, h: 800 };
+function liveT(s, ...a) { return (window.t || ((x, ...b) => x.replace(/\{(\d+)\}/g, (m, i) => b[i] ?? m)))(s, ...a); }
+async function liveSend(ev) {
+  const r = await fetch('/api/browser/input', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev) }).then((x) => x.json()).catch(() => ({ ok: false }));
+  if (!r.ok && r.error) showToast(r.error);
+  return r;
+}
+function buildLiveOverlay() {
+  const ov = document.createElement('div');
+  ov.id = 'liveBrowser';
+  ov.className = 'live-overlay';
+  ov.hidden = true;
+  ov.dataset.noI18n = '';
+  ov.innerHTML = `
+    <div class="live-bar">
+      <button type="button" class="top-action-btn live-back" title="${escapeHtml(liveT('Back'))}">${icon('arrow-left', 17)}</button>
+      <div class="live-where"><div class="live-title">${escapeHtml(liveT('Live browser'))}</div><div class="live-url"></div></div>
+      <select class="live-tabs" hidden aria-label="${escapeHtml(liveT('Tabs'))}"></select>
+      <button type="button" class="btn sm live-zoom" title="${escapeHtml(liveT('Zoom'))}">2×</button>
+      <button type="button" class="top-action-btn live-close" title="${escapeHtml(liveT('Close'))}">${icon('close', 18)}</button>
+    </div>
+    <div class="live-stage"><img class="live-img" alt="" draggable="false"><div class="live-msg"></div></div>
+    <form class="live-type" autocomplete="off">
+      <input type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${escapeHtml(liveT('Type into the page…'))}">
+      <button type="submit" class="btn sm primary">${escapeHtml(liveT('Send'))}</button>
+      <button type="button" class="btn sm" data-key="Enter" title="Enter">⏎</button>
+      <button type="button" class="btn sm" data-key="Backspace" title="Backspace">⌫</button>
+      <button type="button" class="btn sm" data-page="-1" title="${escapeHtml(liveT('Scroll up'))}">▲</button>
+      <button type="button" class="btn sm" data-page="1" title="${escapeHtml(liveT('Scroll down'))}">▼</button>
+    </form>`;
+  document.body.append(ov);
+  const img = ov.querySelector('.live-img');
+  // Tap = click; drag = scroll the page (zoomed in: drag pans the picture, ▲▼ scroll the page); the wheel scrolls too.
+  let start = null;
+  const zoomed = () => ov.classList.contains('zoomed');
+  img.addEventListener('pointerdown', (e) => {
+    start = { x: e.clientX, y: e.clientY };
+    if (!zoomed()) { img.setPointerCapture?.(e.pointerId); e.preventDefault(); }
+  });
+  img.addEventListener('pointercancel', () => { start = null; }); // the stage took over to pan
+  img.addEventListener('pointerup', (e) => {
+    if (!start) return;
+    const r = img.getBoundingClientRect();
+    const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+    if (moved < 8) liveSend({ type: 'tap', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+    else if (!zoomed()) liveSend({ type: 'scroll', x: (start.x - r.left) / r.width, y: (start.y - r.top) / r.height, dy: ((start.y - e.clientY) / r.height) * liveFrame.h });
+    start = null;
+  });
+  ov.querySelector('.live-zoom').addEventListener('click', (e) => {
+    const on = ov.classList.toggle('zoomed');
+    e.currentTarget.textContent = on ? '1×' : '2×';
+  });
+  ov.querySelectorAll('[data-page]').forEach((b) => b.addEventListener('click', () => liveSend({ type: 'scroll', x: 0.5, y: 0.5, dy: Number(b.dataset.page) * liveFrame.h * 0.8 })));
+  img.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = img.getBoundingClientRect();
+    liveSend({ type: 'scroll', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, dy: e.deltaY * (liveFrame.w / r.width) });
+  }, { passive: false });
+  const form = ov.querySelector('.live-type');
+  const box = form.querySelector('input');
+  form.addEventListener('submit', async (e) => { e.preventDefault(); const text = box.value; if (!text) return; box.value = ''; await liveSend({ type: 'text', text }); });
+  form.querySelectorAll('[data-key]').forEach((b) => b.addEventListener('click', () => liveSend({ type: 'key', key: b.dataset.key })));
+  ov.querySelector('.live-back').addEventListener('click', () => liveSend({ type: 'back' }));
+  ov.querySelector('.live-close').addEventListener('click', closeLiveBrowser);
+  ov.querySelector('.live-tabs').addEventListener('change', (e) => liveSend({ type: 'tab', id: e.target.value }));
+  return ov;
+}
+function liveStatus(ov, s) {
+  const msg = ov.querySelector('.live-msg');
+  const text = {
+    live: '',
+    idle: liveT('Connecting…'),
+    'no-browser': liveT('Pond’s browser isn’t open right now. It opens when Pond uses the browser — ask it to open a page.'),
+    'no-tab': liveT('No page is open.'),
+    error: liveT('Couldn’t connect to the browser. The live view works with Pond’s own browser window (Agent Hub → MCP & API → Browser).'),
+  }[s.state] ?? '';
+  msg.textContent = text;
+  msg.hidden = !text;
+  ov.classList.toggle('has-frame', s.state === 'live');
+  ov.querySelector('.live-title').textContent = s.title || liveT('Live browser');
+  ov.querySelector('.live-url').textContent = s.url || '';
+  const sel = ov.querySelector('.live-tabs');
+  sel.hidden = (s.tabs || []).length < 2;
+  sel.innerHTML = (s.tabs || []).map((t) => `<option value="${escapeHtml(t.id)}"${t.id === s.currentId ? ' selected' : ''}>${escapeHtml((t.title || t.url || '').slice(0, 40))}</option>`).join('');
+}
+function openLiveBrowser() {
+  const ov = document.getElementById('liveBrowser') || buildLiveOverlay();
+  ov.hidden = false;
+  document.body.classList.add('live-open');
+  liveStatus(ov, { state: 'idle' });
+  if (liveEs) liveEs.close();
+  liveEs = new EventSource('/api/browser/live');
+  liveEs.addEventListener('status', (e) => { try { liveStatus(ov, JSON.parse(e.data)); } catch { /* ignore */ } });
+  liveEs.addEventListener('frame', (e) => {
+    try {
+      const f = JSON.parse(e.data);
+      liveFrame = { w: f.w, h: f.h };
+      ov.querySelector('.live-img').src = `data:image/jpeg;base64,${f.data}`;
+      ov.classList.add('has-frame');
+    } catch { /* ignore */ }
+  });
+}
+function closeLiveBrowser() {
+  if (liveEs) { liveEs.close(); liveEs = null; }
+  const ov = document.getElementById('liveBrowser');
+  if (ov) ov.hidden = true;
+  document.body.classList.remove('live-open');
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('live-open')) closeLiveBrowser(); });
+$('#liveBrowserBtn')?.addEventListener('click', () => { document.body.classList.remove('sidebar-open'); openLiveBrowser(); });
+
 // ---------- Live SSE Stream (with missed-notification replay!) ----------
 let sseEverOpened = false;
 function connectEvents() {
@@ -5101,7 +5224,8 @@ window.addEventListener('focus', () => syncTick());
   syncNotifPermissionUI();
   const wantNotif = new URLSearchParams(location.search).get('notif');
   const wantSession = new URLSearchParams(location.search).get('session');
-  if (wantSession || wantNotif) window.history.replaceState(null, '', location.pathname); // tidy URL (`history` here is the chat array)
+  const wantLive = new URLSearchParams(location.search).get('live') === '1';
+  if (wantSession || wantNotif || wantLive) window.history.replaceState(null, '', location.pathname); // tidy URL (`history` here is the chat array)
   if (wantSession) {
     setCurrentSession(wantSession);
     fetch('/api/sessions/activate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: wantSession }) }).catch(() => {});
@@ -5113,6 +5237,7 @@ window.addEventListener('focus', () => syncTick());
     const n = await fetch('/api/notifications').then((r) => r.json()).then((d) => (d.notifications || []).find((x) => x.id === wantNotif)).catch(() => null);
     if (n) handleNotificationJump(n);
   }
+  if (wantLive && !wantNotif) openLiveBrowser();
   connectEvents();
   setInterval(syncTick, SYNC_INTERVAL_MS);
   setInterval(refreshState, 25_000);

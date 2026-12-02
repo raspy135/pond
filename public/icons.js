@@ -5,6 +5,7 @@
     folder: '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     branch: '<path d="M6 3v10a5 5 0 0 0 5 5h7"/><path d="m15 15 3 3-3 3"/><circle cx="6" cy="3.5" r="0.5"/>',
+    'arrow-left': '<path d="M19 12H5"/><path d="m11 18-6-6 6-6"/>',
     close: '<path d="M18 6 6 18M6 6l12 12"/>',
     pin: '<path d="M9 4h6l-1 6 3 3v1H7v-1l3-3-1-6Z"/><path d="M12 14v6"/>',
     pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
