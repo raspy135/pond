@@ -140,4 +140,17 @@
       Write-Host ''
     }
   }
+  # 7) The phone steps, when setup made a Tailscale address
+  $phoneFile = $pwFile + '.phone'
+  if (Test-Path -LiteralPath $phoneFile) {
+    $url = (Get-Content -LiteralPath $phoneFile -Raw).Trim()
+    Remove-Item -LiteralPath $phoneFile -Force -ErrorAction SilentlyContinue
+    if ($url) {
+      Write-Host ('  ' + (T 'On your phone (anywhere):' '\u30b9\u30de\u30db\u304b\u3089\uff08\u5916\u51fa\u5148\u3067\u3082\uff09\uff1a')) -ForegroundColor Cyan
+      Write-Host ('   1) ' + (T 'Install the Tailscale app and sign in with the same account' 'Tailscale \u30a2\u30d7\u30ea\u3092\u5165\u308c\u3066\u3001\u540c\u3058\u30a2\u30ab\u30a6\u30f3\u30c8\u3067\u30b5\u30a4\u30f3\u30a4\u30f3'))
+      Write-Host ('   2) ' + (T 'Open {0}' '{0} \u3092\u958b\u304f' $url)) -ForegroundColor Yellow
+      Write-Host ('   3) ' + (T 'Add it to your home screen (iPhone: Share > Add to Home Screen), open it from there, tap the bell' '\u30db\u30fc\u30e0\u753b\u9762\u306b\u8ffd\u52a0\u3057\u3066\uff08iPhone \u306f \u5171\u6709 >\u300c\u30db\u30fc\u30e0\u753b\u9762\u306b\u8ffd\u52a0\u300d\uff09\u3001\u305d\u3053\u304b\u3089\u958b\u3044\u3066\u30d9\u30eb\u3092\u30bf\u30c3\u30d7'))
+      Write-Host ''
+    }
+  }
 }

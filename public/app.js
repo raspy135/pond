@@ -3860,6 +3860,135 @@ function showGreeting() {
     addMessage('assistant', ''),
     t("Hi, I'm **{0}** — your proactive personal AI assistant.\n\nI watch your inbox for important emails, manage your agenda & things to do, send instant browser notifications, and proactively suggest events and plans for your day. Open **Agent Hub** in the top-right to connect your email or calendar, or just tell me what's on your mind.", assistantName)
   );
+  renderOnboarding().catch(() => {});
+}
+
+// ---------- Getting started: a checklist in an empty chat, until it's all done or hidden ----------
+// Per device (localStorage). The home-screen step only shows in a phone's browser, never inside the installed app.
+const OB_HIDE = 'pond.onboard.hidden';
+const OB_PHONE = 'pond.onboard.phone';
+const obGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const obSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+const isStandaloneApp = () => Boolean(window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true);
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const isPhoneBrowser = () => isIOS() || /Android/.test(navigator.userAgent);
+
+function fillComposer(text) {
+  input.value = text;
+  autoGrowInput();
+  syncSendBtn();
+  input.focus();
+}
+
+async function renderOnboarding() {
+  if (obGet(OB_HIDE) === '1') return;
+  const T = window.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m, i) => a[i] ?? m));
+  const [settings, jobs, ms] = await Promise.all([
+    fetch('/api/settings', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+    fetch('/api/jobs', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+    fetch('/api/ms365', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+  ]);
+  // Only in a chat that is still just the greeting.
+  if (messagesEl.querySelector('.onboard') || messagesEl.querySelectorAll('.msg-row').length > 1) return;
+
+  const app = isStandaloneApp();
+  const phone = isPhoneBrowser();
+  const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  const items = [];
+
+  // Phone: in a phone's browser → add to home screen; on a computer → how to open it on the phone.
+  const phoneDone = app || obGet(OB_PHONE) === '1';
+  let canInstall = false;
+  try { canInstall = Boolean(deferredInstall); } catch { /* not ready yet */ }
+  const phoneItem = phone
+    ? {
+      key: 'phone', done: phoneDone, title: T('Add Pond to your home screen'),
+      desc: isIOS()
+        ? T('Tap the Share button, then “Add to Home Screen”, and open Pond from the new icon. On iPhone, notifications only work there.')
+        : T('Tap Install (or ⋮ → Add to Home screen) and open Pond from the new icon.'),
+      actions: [
+        ...(canInstall ? [{ label: T('Install'), primary: true, run: async () => { deferredInstall.prompt(); await deferredInstall.userChoice; } }] : []),
+        { label: T("I'll use the browser"), run: () => obSet(OB_PHONE, '1') },
+      ],
+    }
+    : {
+      key: 'phone', done: phoneDone, title: T('Put Pond on your phone'),
+      desc: settings.phoneUrl
+        ? T('With the Tailscale app on your phone (same account), open {0} and add it to your home screen.', `<code>${escapeHtml(settings.phoneUrl)}/app/</code>`)
+        : T('Install Tailscale on this computer and your phone, then run {0} in Pond’s folder — it sets up the address for your phone.', '<code>node scripts/setup.mjs</code>'),
+      actions: [{ label: T('Done'), run: () => obSet(OB_PHONE, '1') }],
+    };
+  if (phone && !phoneDone) items.push(phoneItem);
+
+  items.push({
+    key: 'notif', done: perm === 'granted', title: T('Turn on notifications'),
+    desc: isIOS() && !app
+      ? T('On iPhone, add Pond to your home screen first, open it from there, and turn notifications on.')
+      : perm === 'denied'
+      ? T('Blocked in this browser — allow notifications for this site from the address bar.')
+      : perm === 'unsupported'
+        ? T('This browser can’t show notifications here.')
+        : T('Important email, upcoming events and routine results — even when Pond is closed.'),
+    actions: perm === 'default' ? [{ label: T('Turn on'), primary: true, run: () => requestBrowserNotifPermission() }] : [],
+  });
+  items.push({
+    key: 'email', done: Boolean(settings.email?.configured || ms.connected), title: T('Connect your email'),
+    desc: T('Pond reads new mail and only speaks up about what matters.'),
+    actions: [{ label: T('Connect'), primary: true, run: () => openHub('email') }],
+  });
+  if (!phone || phoneDone) items.push(phoneItem);
+  items.push({
+    key: 'routine', done: (jobs.jobs || []).length > 0, title: T('Make your first routine'),
+    desc: T('Something Pond does on a schedule, in your own words. Try one:'),
+    chips: [
+      T('Every morning at 8, sum up my calendar and the weather'),
+      T('Every evening at 6, list the emails that still need a reply'),
+      T('Check https://example.com every hour and tell me when it changes'),
+    ],
+  });
+  items.push({
+    key: 'ask', done: false, title: T('Or just ask'),
+    chips: [T('What can you do?'), T('Summarize my unread email'), T('What’s on my calendar this week?')],
+  });
+
+  if (items.filter((x) => x.key !== 'ask').every((x) => x.done)) return; // set up already
+
+  const card = document.createElement('div');
+  card.className = 'onboard';
+  card.dataset.noI18n = ''; // already translated above
+  card.innerHTML = `<div class="ob-box">
+    <div class="ob-head"><span>${escapeHtml(T('Get started'))}</span><button type="button" class="link-btn ob-hide">${escapeHtml(T('Don’t show again'))}</button></div>
+    <ol class="ob-list"></ol></div>`;
+  const list = card.querySelector('.ob-list');
+  for (const it of items) {
+    const li = document.createElement('li');
+    li.className = `ob-item${it.done ? ' done' : ''}`;
+    li.innerHTML = `<span class="ob-mark">${it.done ? icon('check-circle', 16, 'icon-ok') : '<span class="ob-dot"></span>'}</span>
+      <div class="ob-body"><div class="ob-title">${escapeHtml(it.title)}</div>${it.desc && !it.done ? `<div class="ob-desc">${it.desc}</div>` : ''}<div class="btn-group ob-actions"></div></div>`;
+    const row = li.querySelector('.ob-actions');
+    if (!it.done) {
+      for (const a of it.actions || []) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `btn sm${a.primary ? ' primary' : ''}`;
+        b.textContent = a.label;
+        b.addEventListener('click', async () => { await a.run(); card.remove(); renderOnboarding(); });
+        row.append(b);
+      }
+      for (const c of it.chips || []) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn sm ob-chip';
+        b.textContent = c;
+        b.addEventListener('click', () => fillComposer(c));
+        row.append(b);
+      }
+    }
+    if (!row.children.length) row.remove();
+    list.append(li);
+  }
+  card.querySelector('.ob-hide').addEventListener('click', () => { obSet(OB_HIDE, '1'); card.remove(); });
+  messagesEl.append(card);
 }
 
 // ---------- Live SSE Stream (with missed-notification replay!) ----------

@@ -95,6 +95,14 @@ main() {
         "$(t "Sign in at http://localhost:$PORT — forgot it? Run node scripts/reset-password.mjs in $DIR" "http://localhost:$PORT でサインイン — 忘れたら $DIR で node scripts/reset-password.mjs を実行")"
     fi
     rm -f "$PWFILE"
+    if [ -s "$PWFILE.phone" ]; then
+      printf '  \033[36m%s\033[0m\n   1) %s\n   2) \033[1;33m%s\033[0m\n   3) %s\n\n' \
+        "$(t "On your phone (anywhere):" "スマホから（外出先でも）：")" \
+        "$(t "Install the Tailscale app and sign in with the same account" "Tailscale アプリを入れて、同じアカウントでサインイン")" \
+        "$(t "Open $(cat "$PWFILE.phone")" "$(cat "$PWFILE.phone") を開く")" \
+        "$(t "Add it to your home screen (iPhone: Share > Add to Home Screen), open it from there, tap the bell" "ホーム画面に追加して（iPhone は 共有 >「ホーム画面に追加」）、そこから開いてベルをタップ")"
+    fi
+    rm -f "$PWFILE.phone"
   }
 
   # 4) Start

@@ -342,6 +342,8 @@ async function setupEmail() {
 
 // ---------- Phone & away from home (optional): Tailscale + `tailscale serve` → https://<pc>.<tailnet>.ts.net ----------
 function phoneBanner(url) {
+  // Run by the installer: it prints the phone steps itself, last, under the password.
+  if (process.env.POND_PASSWORD_FILE) { try { writeFileSync(`${process.env.POND_PASSWORD_FILE}.phone`, `${url}/app/`); return; } catch { /* show it here */ } }
   const line = '─'.repeat(52);
   process.on('exit', () => console.log([ // right under the password box
     `  ${L('\x1b[1mOn your phone\x1b[0m (anywhere):', '\x1b[1mスマホから\x1b[0m（外出先でも）：')}`,
