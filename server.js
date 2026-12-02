@@ -1524,9 +1524,13 @@ if (CONFIG.smalltideHome && isSmalltideUrl(bootLlm.baseUrl)) {
 // The phone address setup made with `tailscale serve`, if any — shown in the banner.
 let phoneUrl = '';
 try { const ts = findTailscale(); if (ts) phoneUrl = servedUrl(ts, CONFIG.port); } catch { /* no Tailscale */ }
-server.listen(CONFIG.port, () => {
+// Listen on this computer only (127.0.0.1) unless POND_HOST says otherwise; the phone reaches Pond through
+// `tailscale serve`, which forwards to 127.0.0.1. POND_HOST=0.0.0.0 opens it to the local network too.
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+server.listen(CONFIG.port, CONFIG.host, () => {
   console.log(`\n  ● ${CONFIG.assistantName} (Pond v0.2 — Advanced Autonomous Agent Server)`);
   console.log(`    UI:        http://localhost:${CONFIG.port}`);
+  if (!LOOPBACK_HOSTS.has(CONFIG.host)) console.log(`    Network:   listening on ${CONFIG.host}:${CONFIG.port} — other devices on your network can reach the login page (POND_HOST)`);
   if (phoneUrl) console.log(`    Phone:     ${phoneUrl}/app/  (Tailscale)`);
   console.log(`    OpenAI API:http://localhost:${CONFIG.port}/api/v1/chat/completions`);
   console.log(`    Model:     ${bootLlm.model} @ ${bootLlm.baseUrl} (profile: ${bootLlm.profileKey}, ctx: ${Math.round(bootLlm.contextLength / 1000)}k, effort: ${bootLlm.reasoningEffort || 'default'})`);

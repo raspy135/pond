@@ -190,6 +190,10 @@ HTTPS address that only your own devices can open. No port forwarding, nothing e
 
 Chats, settings and notifications sync across all devices.
 
+Pond listens on `127.0.0.1` only, so nothing else on your Wi-Fi can reach it; `tailscale serve` forwards to that
+local address. To open it on your local network without Tailscale, set `POND_HOST=0.0.0.0` in `.env` (plain HTTP:
+no install or push on the phone).
+
 > HTTPS certificate names are published in public certificate logs, so don't put anything private in the computer's
 > Tailscale machine name.
 
@@ -208,9 +212,10 @@ Most settings live in **Agent Hub** (⚙️ in the app). The basics are in `.env
 |---|---|
 | `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `MODEL` | Model endpoint (any OpenAI-compatible server). Local servers accept any key. |
 | `PORT` | Web UI port (default 8787) |
+| `POND_HOST` | Where Pond listens: `127.0.0.1` (default, this computer only) or `0.0.0.0` (your local network too) |
 | `USER_LOCATION` | Your city, for local suggestions |
 | `POND_LANG` | `en` · `ja` — app language and the language Pond writes in (the installer sets it from your system) |
-| `PROACTIVE_AGGRESSIVENESS` | `low` · `medium` · `high` · `aggressive` |
+| `PROACTIVE_AGGRESSIVENESS` | `low` · `medium` (default) · `high` · `aggressive` |
 | `PROACTIVE_DND_HOURS` | Stay quiet unless something is actionable within N hours of the last check-in (default 4) |
 | `MAX_TOOL_ROUNDS` | Max tool calls per reply (default 100) |
 | `PERSONA`, `PERSONA_CUSTOM` | Personality preset or your own text |
@@ -273,6 +278,9 @@ several endpoints, context length, reasoning effort, and `"inputTypes": ["text",
   can't call Pond's API.
 - Plugins run inside Pond: they're protected against *breaking* it, not against being malicious. Only install
   plugins you trust; use MCP servers (separate processes) for untrusted tools.
+- Pond listens on `127.0.0.1` by default — reachable from this computer and, through `tailscale serve`, your own
+  devices. `POND_HOST=0.0.0.0` opens it to your local network; the login still applies.
+- Sentinel is an approval gate, not a sandbox: approved Python / shell runs with your user's permissions.
 - Keep Pond private (localhost or Tailscale) anyway: the login protects your data, but Pond can run code.
 
 ## Architecture

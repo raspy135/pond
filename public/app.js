@@ -1598,7 +1598,7 @@ async function refreshState() {
     if (s.sessionTokens != null) ctxMeter.saved = s.sessionTokens;
     renderContextLine();
 
-    const aggr = (s.proactive?.aggressiveness || 'high').toUpperCase();
+    const aggr = (s.proactive?.aggressiveness || 'medium').toUpperCase();
     $('#proactiveLine').textContent = s.proactive?.enabled
       ? `Proactive ${aggr} · every ${s.proactive.intervalMin}m`
       : 'Proactive off';
@@ -2759,7 +2759,7 @@ async function loadHubData() {
 
   // Proactive & Calendar tab
   $('#setProactiveEnabled').checked = Boolean(settings.proactive?.enabled);
-  $('#setAggressiveness').value = settings.proactive?.aggressiveness || 'high';
+  $('#setAggressiveness').value = settings.proactive?.aggressiveness || 'medium';
   $('#setIntervalMin').value = settings.proactive?.intervalMin || 6;
   $('#setMinGapMin').value = settings.proactive?.minGapMin || 5;
   if ($('#setDndHours')) $('#setDndHours').value = settings.proactive?.dndHours ?? 4;
