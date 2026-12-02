@@ -2760,7 +2760,7 @@ async function loadHubData() {
   // Proactive & Calendar tab
   $('#setProactiveEnabled').checked = Boolean(settings.proactive?.enabled);
   $('#setAggressiveness').value = settings.proactive?.aggressiveness || 'high';
-  $('#setIntervalMin').value = settings.proactive?.intervalMin || 3;
+  $('#setIntervalMin').value = settings.proactive?.intervalMin || 6;
   $('#setMinGapMin').value = settings.proactive?.minGapMin || 5;
   if ($('#setDndHours')) $('#setDndHours').value = settings.proactive?.dndHours ?? 4;
   $('#setQuietHours').value = settings.proactive?.quietHours || '';
