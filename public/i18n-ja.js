@@ -2,6 +2,7 @@
 window.POND_I18N = window.POND_I18N || {};
 window.POND_I18N.ja = {
  "text": {
+  "Dictation isn’t available in this browser — use your keyboard’s mic instead.": "このブラウザでは音声入力が使えません。キーボードのマイクを使ってください。",
   "Pond — Your proactive AI agent": "Pond — あなたのプロアクティブAIエージェント",
   "Search chats, email, notifications": "チャット・メール・通知を検索",
   "Search": "検索",

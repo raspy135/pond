@@ -463,7 +463,13 @@ function setMicIdle() {
   micBtn.setAttribute('aria-label', 'Dictate');
   micBtn.innerHTML = icon('mic', 19);
 }
-if (window.PondVoice?.sttSupported) {
+// iPhone / iPad: the browser's dictation doesn't work in the home-screen app and is shaky in Safari, while the
+// keyboard's own mic works everywhere — so no button there. Elsewhere, a device whose browser refuses dictation
+// hides the button from then on.
+const iosDevice = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+let micOff = false;
+try { micOff = localStorage.getItem('pond.mic.off') === '1'; } catch { /* storage unavailable */ }
+if (window.PondVoice?.sttSupported && !iosDevice && !micOff) {
   micBtn.hidden = false;
   setMicIdle();
   micBtn.addEventListener('click', () => {
@@ -475,7 +481,14 @@ if (window.PondVoice?.sttSupported) {
       onText: (finalText, interim) => { input.value = join(finalText + interim); autoGrowInput(); syncSendBtn(); },
       onEnd: (finalText) => { input.value = join(finalText); autoGrowInput(); syncSendBtn(); dictation = null; setMicIdle(); input.focus(); },
       onError: (err) => {
-        showToast(err === 'not-allowed' || err === 'service-not-allowed' ? 'Microphone access was blocked — allow it in the browser’s site settings.' : `Dictation error: ${err}`);
+        if (err === 'service-not-allowed' || err === 'language-not-supported') {
+          // This browser can't dictate here at all: drop the button for good and point to the keyboard's mic.
+          try { localStorage.setItem('pond.mic.off', '1'); } catch { /* ignore */ }
+          micBtn.hidden = true;
+          showToast(t('Dictation isn’t available in this browser — use your keyboard’s mic instead.'));
+          return;
+        }
+        showToast(err === 'not-allowed' ? 'Microphone access was blocked — allow it in the browser’s site settings.' : `Dictation error: ${err}`);
       },
     });
     if (!dictation) { showToast('Dictation could not start in this browser.'); return; }
