@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/pond-features.png" width="820" alt="What Pond does: handles email and messages you first, watches prices, runs errands in your browser, builds dashboards, automates your home and works on ideas while idle — on your own computer, with a local AI, so your data stays home">
+</p>
+
+<p align="center">
   <b>Self-hosted</b> · <b>any OpenAI-compatible model (local or cloud)</b> · <b>zero npm dependencies</b> · <b>MIT</b>
 </p>
 
