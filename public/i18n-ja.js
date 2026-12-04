@@ -294,6 +294,7 @@ window.POND_I18N.ja = {
   "Sign in to continue": "続けるにはサインインしてください",
   "Password": "パスワード",
   "Sign in": "サインイン",
+  "{0} tool calls": "ツール呼び出し {0} 件",
   "{0} routines running · {1}": "{0} 件のルーティンを実行中 · {1}",
   "Running \"{0}\" · {1}": "「{0}」を実行中 · {1}",
   "Daily": "毎日",

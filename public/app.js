@@ -999,6 +999,7 @@ function createWorkingIndicator(label = 'Thinking…') {
 function addToolTrace(name, args, result) {
   const details = document.createElement('details');
   details.className = 'tool-trace';
+  details.dataset.tool = name;
   const argStr = args && Object.keys(args).length ? JSON.stringify(args) : '';
   const resStr = typeof result === 'string' ? result : JSON.stringify(result);
   const shortSummary = `${name}(${argStr.slice(0, 80)}${argStr.length > 80 ? '…' : ''})`;
@@ -1014,8 +1015,34 @@ function addToolTrace(name, args, result) {
     b.onclick = (e) => { e.preventDefault(); switchSession(result.chat); };
     details.querySelector('summary').appendChild(b);
   }
-  messagesEl.appendChild(details);
+  groupToolTrace(details);
   scrollToLatest();
+}
+
+// Several tool calls in a row fold into one line — "6 tool calls · web_search ×3 · read_file ×2 — latest: …" —
+// so a busy reply stays readable and you still see what Pond is doing. Open it for each call. One call alone
+// shows as before.
+function groupToolTrace(details) {
+  let last = messagesEl.lastElementChild;
+  let thought = null; // the thinking before this step sits between two calls: it goes into the fold with them
+  if (last?.classList.contains('thought-step')) { thought = last; last = last.previousElementSibling; }
+  let group = last?.classList.contains('tool-group') ? last : null;
+  if (!group && last?.classList.contains('tool-trace') && !last.classList.contains('tool-image')) {
+    group = document.createElement('details');
+    group.className = 'tool-group';
+    group.innerHTML = `<summary>${icon('sliders', 12)}<span class="tool-group-count"></span><span class="tool-group-last"></span></summary><div class="tool-group-items"></div>`;
+    messagesEl.insertBefore(group, last);
+    group.querySelector('.tool-group-items').appendChild(last);
+  }
+  if (!group) { messagesEl.appendChild(details); return; }
+  if (thought) group.querySelector('.tool-group-items').appendChild(thought);
+  group.querySelector('.tool-group-items').appendChild(details);
+  const items = [...group.querySelectorAll('.tool-group-items > .tool-trace')];
+  const counts = new Map();
+  for (const it of items) counts.set(it.dataset.tool || 'tool', (counts.get(it.dataset.tool || 'tool') || 0) + 1);
+  const names = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(' · ');
+  group.querySelector('.tool-group-count').textContent = `${t('{0} tool calls', items.length)} · ${names}${counts.size > 4 ? ' …' : ''}`;
+  group.querySelector('.tool-group-last').textContent = details.querySelector('.tool-trace-label')?.textContent || '';
 }
 
 // ask_user: the question and its choices as buttons. A tap sends the choice as your next message; typing works too.
