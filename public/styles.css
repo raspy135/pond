@@ -1075,6 +1075,7 @@ html[data-skin="pond"] .msg-row.slip .msg-body blockquote { border-left: 2px sol
 .pond-chart { max-width: 640px; margin: 10px 0 12px; }
 .pond-chart svg { display: block; width: 100%; height: auto; }
 .pond-chart svg text { fill: var(--muted); font-size: 11px; font-family: inherit; font-variant-numeric: tabular-nums; }
+.pond-chart svg text.pc-v { fill: var(--text-soft); }
 .pond-chart .pc-title { font-weight: 600; font-size: .92rem; margin-bottom: 6px; color: var(--text); }
 .pond-chart .pc-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 6px; font-size: .76rem; color: var(--text-soft); }
 .pond-chart .pc-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }

@@ -323,6 +323,21 @@ ${user}
     }
 
     const bar = type === 'bar';
+    const labelW = Math.max(0, ...labels.slice(0, n).map((t) => [...t].reduce((w, c) => w + (c.charCodeAt(0) > 0x2e7f ? 11 : 6.2), 0)));
+    // Bars with names too long to sit under them: lie the bars down, names on the left, values at the ends.
+    if (bar && series.length === 1 && labelW > (640 - 60) / Math.max(1, n) - 6) {
+      const vals = series[0].values.slice(0, 40), rows = vals.length, RH = 24, LW = Math.min(220, Math.ceil(labelW) + 8), VW = 64, W2 = 640;
+      const top = Math.max(0, ...vals.filter((v) => v !== null)), bot = Math.min(0, ...vals.filter((v) => v !== null)), span = top - bot || 1;
+      const x0 = LW + 8 + ((0 - bot) / span) * (W2 - LW - 8 - VW);
+      const out = vals.map((v, i) => {
+        const cy = i * RH + RH / 2;
+        const name = labels[i] || '';
+        const len = v === null ? 0 : (Math.abs(v) / span) * (W2 - LW - 8 - VW);
+        const bx = v !== null && v < 0 ? x0 - len : x0;
+        return `<text x="${LW}" y="${cy + 4}" text-anchor="end">${esc(name)}</text>` + (v === null ? '' : `<rect x="${bx.toFixed(1)}" y="${cy - 7}" width="${Math.max(1, len).toFixed(1)}" height="14" rx="1.5" fill="var(--accent)"/><text class="pc-v" x="${(bx + Math.max(1, len) + 6).toFixed(1)}" y="${cy + 4}">${esc(nf(v))}</text>`);
+      });
+      return `<div class="pond-chart">${title}<svg role="img" aria-label="${esc(String(d.title || 'Chart'))}" viewBox="0 0 ${W2} ${rows * RH}" preserveAspectRatio="xMidYMid meet">${out.join('')}</svg></div>`;
+    }
     const W = 640, H = 240, L = 48, R = 12, T = 10, B = 26, pw = W - L - R, ph = H - T - B;
     let lo = Math.min(...all), hi = Math.max(...all);
     if (bar || d.zero === true || lo === hi) lo = Math.min(0, lo);
@@ -335,9 +350,9 @@ ${user}
       g.push(`<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--border)" stroke-width="1"/><text x="${L - 6}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end">${esc(nf(+v.toFixed(6), true))}</text>`);
     }
     const band = pw / Math.max(1, n), xl = (i) => (bar ? L + band * (i + 0.5) : L + (n > 1 ? (pw * i) / (n - 1) : pw / 2));
-    const every = Math.max(1, Math.ceil(n / 8));
+    const every = Math.max(1, Math.ceil(n / 8), Math.ceil((labelW + 10) / (pw / Math.max(1, bar ? n : n - 1)))); // never let names run into each other
     for (let i = 0; i < n; i++) {
-      if (labels[i] && (i % every === 0 || i === n - 1) && !(i === n - 1 && i % every !== 0 && every > 1 && n - 1 - Math.floor((n - 1) / every) * every < every / 2)) {
+      if (labels[i] && i % every === 0) {
         g.push(`<text x="${xl(i).toFixed(1)}" y="${H - 8}" text-anchor="${!bar && i === 0 ? 'start' : !bar && i === n - 1 ? 'end' : 'middle'}">${esc(labels[i])}</text>`);
       }
     }
