@@ -50,3 +50,8 @@ test('the chat can hand over, list, pause, resume and drop a project', async () 
 test('not idle right after start-up, so nothing begins the moment Pond boots', () => {
   assert.equal(sp.isIdleNow(), false);
 });
+
+test('every tool with a handler is in the list the model sees', async () => {
+  const tools = await import('../lib/tools.js');
+  assert.deepEqual(tools.toolsMissingDefinition(), []);
+});
