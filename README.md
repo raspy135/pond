@@ -18,49 +18,6 @@
 Pond is an open-source take on always-on assistants like Meta Muse and OpenAI Dots — but it runs on your
 machine, with your model. One Node.js process serves a web app you can install on your phone and desktop.
 
-## What it does
-
-**Proactive by default**
-- Watches your email (IMAP, Gmail, Outlook / Microsoft 365) and triages every new message by importance.
-- Searches your **whole mailbox history** (Gmail All Mail, every Microsoft 365 folder) — "list my bills / subscriptions".
-- Tracks your calendar (`.ics` sync), reminders, to-dos and routines, and gives morning / midday / evening briefings.
-- Sends **push notifications** to your phone and desktop — even when the app is closed.
-- Knows when to stay quiet: a do-not-disturb window means no "all clear" check-ins with nothing to act on.
-
-**Gets things done**
-- Drives a real browser through Microsoft's Playwright MCP server — e.g. "unsubscribe me from these promos". With Chrome installed, setup points it at your own Chrome (via the Playwright MCP Bridge extension), so it is signed in where you are.
-- Works in your open Blender scenes (Blender 5.1+) through the official Blender Lab MCP server — setup offers it when Blender is installed.
-- Looks at images: image files, its own charts, and browser / Blender screenshots (with a vision-capable model).
-- Runs Python, reads and writes files, searches the web, schedules recurring routines and watches pages / feeds.
-- Every side effect (sending email, running code, external tools…) goes through **Sentinel**, an out-of-band approval gate.
-
-**Rich answers**
-- Live **HTML** previews and interactive **3D scenes** (bundled three.js) right in the chat.
-- A built-in **`/dashboard`** skill with a consistent, animated chart style in light and dark.
-- **Image input** for vision models — paste, drop or pick photos.
-- Everything the AI builds is auto-saved, so it can reuse and edit it later.
-- **Pond Share** — files the AI makes get a `/share/…` link that opens on your phone too, and a link on its own
-  line is shown embedded in the message (pages live, images inline, other files as a card).
-- **Pages as apps** — install any page Pond makes (a dashboard, a tide chart…) on your phone or desktop as an app with
-  its own icon. [How →](#pages-as-apps)
-
-**Yours to shape**
-- **Skills** — save any workflow ("make my weekly dashboard") and re-run it by typing `/name` (Tab completes the name).
-  Install Agent Skills from GitHub by pasting the `npx skills add owner/repo` line into the chat box.
-- **Plugins** — extend Pond with a small JavaScript API (tools, events, routes, UI). Example: tokens/second.
-  [Write your first plugin in 5 minutes →](docs/plugins.md#your-first-plugin-5-minutes)
-- **Personality** — default, casual, concise, playful, or write your own.
-- **Appearance** — a cute ink-slime mascot with moods and color themes, or upload your own avatar.
-- **English or Japanese (日本語)** — the installer picks your system language; switch any time in Agent Hub → Appearance.
-
-**Built for local models**
-- Prompts are kept byte-stable between turns *and across chats* (static system prompt + tools first, per-chat
-  state after) so the model server's prefix cache hits; the `toks` plugin shows tok/s and cache-hit % under every reply.
-- Big MCP tool sets (e.g. the browser, ~5k tokens) load on demand without changing the tool list, so opening the
-  browser deep into a long chat never forces a full re-prefill. Email text sent to the model has tracking links shortened.
-- Replies keep running on the server when you switch chats, close the tab or lose signal — reopen and it picks up live.
-- Works with Ollama, LM Studio, vLLM, SGLang, llama.cpp — or OpenAI, OpenRouter, DeepSeek and any OpenAI-compatible API.
-
 ## Install
 
 **Windows** (PowerShell):
@@ -119,6 +76,49 @@ npm start                   # or start.bat / ./start.sh
 ```
 
 </details>
+
+## What it does
+
+**Proactive by default**
+- Watches your email (IMAP, Gmail, Outlook / Microsoft 365) and triages every new message by importance.
+- Searches your **whole mailbox history** (Gmail All Mail, every Microsoft 365 folder) — "list my bills / subscriptions".
+- Tracks your calendar (`.ics` sync), reminders, to-dos and routines, and gives morning / midday / evening briefings.
+- Sends **push notifications** to your phone and desktop — even when the app is closed.
+- Knows when to stay quiet: a do-not-disturb window means no "all clear" check-ins with nothing to act on.
+
+**Gets things done**
+- Drives a real browser through Microsoft's Playwright MCP server — e.g. "unsubscribe me from these promos". With Chrome installed, setup points it at your own Chrome (via the Playwright MCP Bridge extension), so it is signed in where you are.
+- Works in your open Blender scenes (Blender 5.1+) through the official Blender Lab MCP server — setup offers it when Blender is installed.
+- Looks at images: image files, its own charts, and browser / Blender screenshots (with a vision-capable model).
+- Runs Python, reads and writes files, searches the web, schedules recurring routines and watches pages / feeds.
+- Every side effect (sending email, running code, external tools…) goes through **Sentinel**, an out-of-band approval gate.
+
+**Rich answers**
+- Live **HTML** previews and interactive **3D scenes** (bundled three.js) right in the chat.
+- A built-in **`/dashboard`** skill with a consistent, animated chart style in light and dark.
+- **Image input** for vision models — paste, drop or pick photos.
+- Everything the AI builds is auto-saved, so it can reuse and edit it later.
+- **Pond Share** — files the AI makes get a `/share/…` link that opens on your phone too, and a link on its own
+  line is shown embedded in the message (pages live, images inline, other files as a card).
+- **Pages as apps** — install any page Pond makes (a dashboard, a tide chart…) on your phone or desktop as an app with
+  its own icon. [How →](#pages-as-apps)
+
+**Yours to shape**
+- **Skills** — save any workflow ("make my weekly dashboard") and re-run it by typing `/name` (Tab completes the name).
+  Install Agent Skills from GitHub by pasting the `npx skills add owner/repo` line into the chat box.
+- **Plugins** — extend Pond with a small JavaScript API (tools, events, routes, UI). Example: tokens/second.
+  [Write your first plugin in 5 minutes →](docs/plugins.md#your-first-plugin-5-minutes)
+- **Personality** — default, casual, concise, playful, or write your own.
+- **Appearance** — a cute ink-slime mascot with moods and color themes, or upload your own avatar.
+- **English or Japanese (日本語)** — the installer picks your system language; switch any time in Agent Hub → Appearance.
+
+**Built for local models**
+- Prompts are kept byte-stable between turns *and across chats* (static system prompt + tools first, per-chat
+  state after) so the model server's prefix cache hits; the `toks` plugin shows tok/s and cache-hit % under every reply.
+- Big MCP tool sets (e.g. the browser, ~5k tokens) load on demand without changing the tool list, so opening the
+  browser deep into a long chat never forces a full re-prefill. Email text sent to the model has tracking links shortened.
+- Replies keep running on the server when you switch chats, close the tab or lose signal — reopen and it picks up live.
+- Works with Ollama, LM Studio, vLLM, SGLang, llama.cpp — or OpenAI, OpenRouter, DeepSeek and any OpenAI-compatible API.
 
 ## Start, stop, restart
 
