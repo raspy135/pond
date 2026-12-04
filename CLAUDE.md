@@ -11,7 +11,7 @@
 ## Tests
 - Never run anything that writes `.env` or `data/` against the real working folder. `scripts/setup.mjs`
   deletes and rewrites `.env`: test it on a temporary copy. Server tests use `OPEN_DOTS_DATA_DIR=<temp dir>`.
-- `npm run check` (syntax) and `node test/agent-server.test.mjs` must pass.
+- `npm run check` (syntax, and every tool handler has a definition in the tool list) and `node test/agent-server.test.mjs` must pass.
 
 ## Prompt-cache rules (local model servers)
 - The system prompt and the tool list must stay byte-identical across turns *and across chats*.
