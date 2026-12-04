@@ -348,6 +348,13 @@
             </label>
             <label class="checkbox-field"><input type="checkbox" id="setAutoTasks" /> Autonomously work on open to-dos & research tasks</label>
             <label class="checkbox-field"><input type="checkbox" id="setBriefings" /> Proactive morning / midday / evening daily briefings & event ideas</label>
+            <label title="When nobody has used Pond for a while, it picks up things you wished for, offers one (at most once a day), and after your yes works on it by itself: research and files only, never email, purchases or settings. Auto = only with a local model, where idle time is free.">Side projects: work on your wishes while idle
+              <select id="setSideProjects">
+                <option value="auto">Auto (only with a local model)</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
             <div class="form-actions">
               <button id="saveProactiveBtn" class="btn primary">Save Proactive Settings</button>
             </div>

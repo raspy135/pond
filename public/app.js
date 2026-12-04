@@ -2814,6 +2814,7 @@ async function loadHubData() {
   $('#setIcsUrl').value = settings.calendar?.icsUrl || '';
   $('#setAutoTasks').checked = Boolean(settings.proactive?.autoExecuteTasks);
   $('#setBriefings').checked = Boolean(settings.proactive?.proactiveBriefings);
+  if ($('#setSideProjects')) $('#setSideProjects').value = ['on', 'off'].includes(settings.proactive?.sideProjects) ? settings.proactive.sideProjects : 'auto';
 
   // Email tab
   $('#setEmailEnabled').checked = Boolean(settings.email?.enabled);
@@ -4711,6 +4712,7 @@ $('#saveProactiveBtn').addEventListener('click', async () => {
         upcomingReminderHeadsUpMin: Number($('#setHeadsUpMin').value || 15),
         autoExecuteTasks: $('#setAutoTasks').checked,
         proactiveBriefings: $('#setBriefings').checked,
+        ...($('#setSideProjects') ? { sideProjects: $('#setSideProjects').value } : {}),
       },
     }),
   });

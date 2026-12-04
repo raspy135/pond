@@ -89,6 +89,7 @@ npm start                   # or start.bat / ./start.sh
 - Tracks your calendar (`.ics` sync), reminders, to-dos and routines, and gives morning / midday / evening briefings.
 - Sends **push notifications** to your phone and desktop — even when the app is closed.
 - Knows when to stay quiet: a do-not-disturb window means no "all clear" check-ins with nothing to act on.
+- **Side projects**: when nobody has used it for a while, Pond picks up something you wished for in chat, offers it (at most once a day) and, after your yes, works on it by itself in idle time — research and files only, nothing sent or bought — and reports at milestones. On by itself only with a local model.
 
 **Gets things done**
 - Drives a real browser through Microsoft's Playwright MCP server — e.g. "unsubscribe me from these promos". With Chrome installed, setup points it at your own Chrome (via the Playwright MCP Bridge extension), so it is signed in where you are.
@@ -300,6 +301,7 @@ lib/
   share.js           Pond Share folder served at /share/
   tools.js           tool registry (email, calendar, web, files, python, skills, artifacts, MCP, plugins)
   proactive.js       heartbeat, briefings, do-not-disturb, email / event / reminder alerts
+  side-projects.js   idle-time projects: ideas from your chats, one offer a day, work while idle
   sentinel.js        out-of-band approval gate
   auth.js            login: password, sessions, API token
   email.js · ms365.js · calendar.js · watchers.js · scheduler.js · web.js · python.js · mcp.js
