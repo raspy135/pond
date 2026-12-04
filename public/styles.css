@@ -1048,6 +1048,9 @@ html[data-skin="pond"][data-theme="dark"] {
   --ok: #8fd8ad; --on-accent: #1f2622;
 }
 html[data-skin="pond"] :focus-visible { outline-color: var(--accent); }
+/* scrollbars in the look's own tones (the browser default stays black and white) */
+html[data-skin="pond"] { color-scheme: light; } html[data-skin="pond"][data-theme="dark"] { color-scheme: dark; }
+html[data-skin="pond"], html[data-skin="pond"] * { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 html[data-skin="pond"] .btn { border-radius: 4px; font-style: normal; font-weight: 600; }
 html[data-skin="pond"] .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 html[data-skin="pond"] :is(.new-chat-btn, .effort-btn) { border-radius: 4px; font-style: normal; }
