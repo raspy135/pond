@@ -273,6 +273,95 @@ ${user}
 
   // opts.streaming: a reply still arriving — pages / 3D / embeds are shown as plain code or links until it's done,
   // so live iframes aren't rebuilt on every token.
+
+  // ```chart blocks: a small JSON spec drawn in the app's own style, as part of the message (no iframe, no script).
+  //   {"type":"line"|"bar","title":"…","labels":[…],"series":[{"name":"…","values":[…]}],"unit":"$"}   (or "values":[…] for one series)
+  //   {"type":"spark","title":"…","values":[…],"unit":"$"}      a small trend line with the latest value
+  //   {"type":"stat","items":[{"label":"…","value":"…","delta":"…"}]}   big-number tiles
+  // Returns null when the JSON is not usable (the caller shows it as code); while streaming, a quiet placeholder.
+  function chartHtml(code, streaming) {
+    let d;
+    try { d = JSON.parse(code); } catch { return streaming ? '<div class="pond-chart pc-pending">…</div>' : null; }
+    if (!d || typeof d !== 'object') return null;
+    const type = String(d.type || 'line').toLowerCase();
+    const unit = String(d.unit || '').slice(0, 6);
+    const pre = /^[$€£¥₩]/.test(unit);
+    const nf = (v, compact) => {
+      const a = Math.abs(v);
+      const t = compact && a >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : compact && a >= 1e4 ? `${+(v / 1e3).toFixed(1)}k` : v.toLocaleString(undefined, { maximumFractionDigits: a < 10 ? 2 : a < 1000 ? 1 : 0 });
+      return pre ? `${unit}${t}` : `${t}${unit}`;
+    };
+    const nums = (arr) => (Array.isArray(arr) ? arr.slice(0, 400).map((v) => (v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))) : []);
+    const title = d.title ? `<div class="pc-title">${esc(String(d.title).slice(0, 120))}</div>` : '';
+
+    if (type === 'stat') {
+      const items = (Array.isArray(d.items) ? d.items : []).slice(0, 6).filter((x) => x && x.value !== undefined);
+      if (!items.length) return null;
+      return `<div class="pond-chart pc-stats">${items.map((x) => {
+        const delta = x.delta === undefined || x.delta === '' ? '' : String(x.delta).slice(0, 24);
+        return `<div class="pc-stat"><span class="pc-l">${esc(String(x.label || '').slice(0, 40))}</span><b>${esc(String(x.value).slice(0, 24))}</b>${delta ? `<i class="${/^\s*[-−▼↓]/.test(delta) ? 'down' : 'up'}">${esc(delta)}</i>` : ''}</div>`;
+      }).join('')}</div>`;
+    }
+
+    let series = Array.isArray(d.series) && d.series.length
+      ? d.series.slice(0, 4).map((x, i) => ({ name: String(x?.name || `Series ${i + 1}`).slice(0, 40), values: nums(x?.values) }))
+      : [{ name: '', values: nums(d.values) }];
+    series = series.filter((x) => x.values.some((v) => v !== null));
+    if (!series.length) return null;
+    const all = series.flatMap((x) => x.values).filter((v) => v !== null);
+    const n = Math.max(...series.map((x) => x.values.length));
+    const labels = Array.isArray(d.labels) ? d.labels.map((x) => String(x ?? '').slice(0, 24)) : [];
+    const COLORS = ['var(--accent)', 'var(--text-soft)', 'var(--muted)', 'var(--warn)'];
+    const DASH = ['', '6 4', '2 4', '8 3 2 3'];
+
+    if (type === 'spark') {
+      const v = series[0].values.filter((x) => x !== null);
+      const lo = Math.min(...v), hi = Math.max(...v), W = 120, H = 32;
+      const pts = v.map((y, i) => [2 + (i * (W - 6)) / Math.max(1, v.length - 1), 4 + (H - 8) * (hi === lo ? 0.5 : 1 - (y - lo) / (hi - lo))]);
+      const last = pts[pts.length - 1];
+      return `<div class="pond-chart pc-spark">${d.title ? `<span class="pc-l">${esc(String(d.title).slice(0, 60))}</span>` : ''}<svg role="img" aria-label="${esc(String(d.title || 'Trend'))}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><polyline points="${pts.map((p) => p.map((q) => q.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.6" fill="var(--accent)"/></svg><b>${esc(d.value !== undefined ? String(d.value).slice(0, 24) : nf(v[v.length - 1]))}</b></div>`;
+    }
+
+    const bar = type === 'bar';
+    const W = 640, H = 240, L = 48, R = 12, T = 10, B = 26, pw = W - L - R, ph = H - T - B;
+    let lo = Math.min(...all), hi = Math.max(...all);
+    if (bar || d.zero === true || lo === hi) lo = Math.min(0, lo);
+    if (hi === lo) hi = lo + 1;
+    const raw = (hi - lo) / 4, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map((k) => k * mag).find((k) => k >= raw) || raw;
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+    const y = (v) => T + ph * (1 - (v - lo) / (hi - lo));
+    const g = [];
+    for (let v = lo, k = 0; v <= hi + step / 2 && k < 12; v += step, k++) {
+      g.push(`<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--border)" stroke-width="1"/><text x="${L - 6}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end">${esc(nf(+v.toFixed(6), true))}</text>`);
+    }
+    const band = pw / Math.max(1, n), xl = (i) => (bar ? L + band * (i + 0.5) : L + (n > 1 ? (pw * i) / (n - 1) : pw / 2));
+    const every = Math.max(1, Math.ceil(n / 8));
+    for (let i = 0; i < n; i++) {
+      if (labels[i] && (i % every === 0 || i === n - 1) && !(i === n - 1 && i % every !== 0 && every > 1 && n - 1 - Math.floor((n - 1) / every) * every < every / 2)) {
+        g.push(`<text x="${xl(i).toFixed(1)}" y="${H - 8}" text-anchor="${!bar && i === 0 ? 'start' : !bar && i === n - 1 ? 'end' : 'middle'}">${esc(labels[i])}</text>`);
+      }
+    }
+    series.forEach((sr, si) => {
+      if (bar) {
+        const bw = Math.min(46, (band * 0.72) / series.length);
+        sr.values.forEach((v, i) => {
+          if (v === null) return;
+          const x = xl(i) - (bw * series.length) / 2 + bw * si, y0 = y(Math.max(lo, 0)), y1 = y(v);
+          g.push(`<rect x="${(x + 1).toFixed(1)}" y="${Math.min(y0, y1).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${Math.max(1, Math.abs(y1 - y0)).toFixed(1)}" rx="1.5" fill="${COLORS[si]}"${si ? ' opacity=".8"' : ''}><title>${esc(`${labels[i] || ''} ${sr.name} ${nf(v)}`.trim())}</title></rect>`);
+        });
+      } else {
+        const runs = []; let cur = [];
+        sr.values.forEach((v, i) => { if (v === null) { if (cur.length) runs.push(cur); cur = []; } else cur.push(`${xl(i).toFixed(1)},${y(v).toFixed(1)}`); });
+        if (cur.length) runs.push(cur);
+        for (const r of runs) g.push(`<polyline points="${r.join(' ')}" fill="none" stroke="${COLORS[si]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${DASH[si] ? ` stroke-dasharray="${DASH[si]}"` : ''}/>`);
+        const li = sr.values.length - 1 - [...sr.values].reverse().findIndex((v) => v !== null);
+        if (sr.values[li] !== null && sr.values[li] !== undefined) g.push(`<circle cx="${xl(li).toFixed(1)}" cy="${y(sr.values[li]).toFixed(1)}" r="3" fill="${COLORS[si]}"><title>${esc(`${labels[li] || ''} ${sr.name} ${nf(sr.values[li])}`.trim())}</title></circle>`);
+      }
+    });
+    const legend = series.length > 1 ? `<div class="pc-legend">${series.map((sr, si) => `<span><i style="background:${COLORS[si]}"></i>${esc(sr.name)}</span>`).join('')}</div>` : '';
+    return `<div class="pond-chart">${title}${legend}<svg role="img" aria-label="${esc(String(d.title || 'Chart'))}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${g.join('')}</svg></div>`;
+  }
+
   function renderMarkdown(src, opts = {}) {
     const streaming = Boolean(opts.streaming);
     const lines = String(src).split('\n');
@@ -310,6 +399,8 @@ ${user}
           const hm = code.match(/^\s*<!--\s*height:\s*(\d{2,4})\s*-->/i);
           const hstyle = hm ? ` style="height:${Math.max(200, Math.min(1400, Number(hm[1])))}px"` : '';
           out.push(`<div class="artifact"><div class="artifact-bar"><span>html · <span class="artifact-id" title="Auto-saved id — ask Pond to reuse or edit it">${hid}</span></span><span class="artifact-actions">${copyLinkBtn(`/html/${hid}`)}<a class="artifact-btn" href="/html/${hid}" target="_blank" rel="noopener" title="Open full page">Open ↗</a></span></div><iframe sandbox="allow-scripts" loading="lazy"${hstyle} srcdoc="${esc(withPrelude(code))}"></iframe></div>`);
+        } else if (lang === 'chart') {
+          out.push(chartHtml(code, streaming) || `<pre><code class="lang-json">${esc(code)}</code></pre>`);
         } else {
           out.push(`<pre><code class="lang-${esc(lang)}">${esc(code)}</code></pre>`);
         }
