@@ -120,9 +120,12 @@ function applyTheme(theme) {
   if (tBtn) tBtn.innerHTML = icon(theme === 'dark' ? 'sun' : 'moon', 15);
 }
 // Look = overall style ("plate": TideLM-style serif plate; "classic": the original). Per device, like the theme.
+// "pond" is the plate with Pond's own skin on top (green-tinted stage, cream ink, mint accent — the website's look).
 function applyLook(look) {
-  const v = look === 'classic' ? 'classic' : 'plate';
-  document.documentElement.setAttribute('data-look', v);
+  const v = look === 'classic' ? 'classic' : look === 'pond' ? 'pond' : 'plate';
+  document.documentElement.setAttribute('data-look', v === 'classic' ? 'classic' : 'plate');
+  if (v === 'pond') document.documentElement.setAttribute('data-skin', 'pond');
+  else document.documentElement.removeAttribute('data-skin');
   prefs.look = v;
   syncThemeColor();
 }
@@ -790,7 +793,7 @@ function markStopped(bodyEl) {
 
 function addMessage(role, text, { proactive = false, tag = '' } = {}) {
   const row = document.createElement('div');
-  row.className = `msg-row ${role}`;
+  row.className = `msg-row ${role}${proactive ? ' slip' : ''}`; // a message Pond sent on its own: drawn as a slip in the Pond look
   if (role === 'assistant') {
     const avatar = document.createElement('div');
     avatar.className = 'avatar';
@@ -3080,6 +3083,7 @@ async function loadAppearancePanel() {
   el.innerHTML = `
     <div class="section-sub" style="margin-top:0">Look <span class="card-meta">(this device)</span></div>
     <div class="btn-group look-row" style="margin-bottom:14px">
+      <button type="button" class="btn sm look-opt${prefs.look === 'pond' ? ' primary' : ''}" data-look="pond">Pond — green, ink and mint</button>
       <button type="button" class="btn sm look-opt${prefs.look === 'plate' ? ' primary' : ''}" data-look="plate">Plate — serif, quiet</button>
       <button type="button" class="btn sm look-opt${prefs.look === 'classic' ? ' primary' : ''}" data-look="classic">Classic</button>
     </div>
