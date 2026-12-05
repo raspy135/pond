@@ -22,9 +22,20 @@ for %%f in (lib\*.js) do (
   if errorlevel 1 goto :syntax_err
 )
 
-echo [Pond] Starting Pond on http://localhost:8787 (Ctrl+C to stop)
+echo [Pond] Starting Pond on http://localhost:8787 (close this window to stop)
+REM If Pond stops unexpectedly (crashed, or a script stopped node.exe), it starts again by itself.
+set "RESTARTS=0"
+:run
 node server.js
-exit /b %errorlevel%
+set "CODE=!errorlevel!"
+if "!CODE!"=="0" exit /b 0
+REM Another Pond already answers on the port (a newer rebuild.bat run): leave it to that one.
+netstat -ano -p TCP | findstr /R /C:":8787 .*LISTENING" >nul && (echo [Pond] Another Pond is running on port 8787 - this window stops here. & exit /b 0)
+echo [Pond] Pond stopped unexpectedly (exit !CODE!) - starting again in 3 seconds. Close this window to stop it.
+set /a RESTARTS+=1
+if !RESTARTS! GEQ 20 (echo [Pond] Pond keeps stopping - not restarting any more. Check the errors above. & exit /b 1)
+ping -n 4 127.0.0.1 >nul
+goto run
 
 :syntax_err
 echo [Pond] Syntax error - not starting. Fix the error above and re-run.
