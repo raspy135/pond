@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { matchesCron } from '../lib/scheduler.js';
 import { parseRawEmail, heuristicTriageEmail } from '../lib/email.js';
@@ -144,6 +144,15 @@ const mockLlm = http.createServer((req, res) => {
     const sys = msgs[0]?.content || '';
     const lastUser = [...msgs].reverse().find((m) => m.role === 'user')?.content || '';
     const hasToolResult = msgs.some((m) => m.role === 'tool');
+
+    if (!parsed.stream && /pressed the button/i.test(lastUser)) {
+      // A chart button (lib/chart-actions.js): "Last 30 days" redraws the chart, anything else answers in a sentence.
+      const content = /“Last 30 days”/.test(lastUser)
+        ? 'Here it is.\n\n```chart\n{"type":"line","title":"30 days","labels":["a","b","c"],"values":[3,2,1],"actions":[{"label":"Last 30 days","prompt":"Show the last 30 days"}]}\n```'
+        : 'Dining lights are off.';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ id: 'mock-chart', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] }));
+    }
 
     if (!parsed.stream && /agent thinking test/i.test(lastUser)) {
       // Background agent loop (runAgentTurn): round 1 thinks and calls a tool (no id, on purpose); round 2 answers.
@@ -607,6 +616,28 @@ try {
   }).then((r) => r.json());
   assert.ok(oaiRes.choices?.[0]?.message?.content?.includes('Pond reply'), 'OpenAI-compatible endpoint returned completion');
   console.log('   ✓ OpenAI-compatible /api/v1/chat/completions API OK');
+
+  // Chart buttons: a press redraws the chart in place (a display-only view; the message text stays), or answers in a note
+  {
+    const chartSession = await fetch(`${base}/api/sessions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Chart test' }) }).then((r) => r.json());
+    const sid = chartSession.id || chartSession.session?.id;
+    const original = 'Prices:\n\n```chart\n{"type":"bar","title":"7 days","labels":["x","y"],"values":[1,2],"actions":[{"label":"Last 30 days","prompt":"Show the last 30 days"},{"label":"Lights off","prompt":"Turn the dining lights off"}]}\n```';
+    const file = path.join(tempDataDir, 'sessions', `${sid}.json`);
+    const sess = JSON.parse(await readFile(file, 'utf8'));
+    sess.messages = [{ role: 'user', content: 'show prices', ts: '2026-12-05T10:00:00.000Z' }, { role: 'assistant', content: original, ts: '2026-12-05T10:00:01.000Z' }];
+    await writeFile(file, JSON.stringify(sess));
+    const press = (action, extra = {}) => fetch(`${base}/api/charts/action`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: sid, chart: 0, action, ...extra }) }).then((r) => r.json());
+    const note = await press(1, { content: original }); // found by its text (a reply that just finished)
+    assert.equal(note.note, 'Dining lights are off.', 'a press without a new chart answers in a note');
+    const redraw = await press(0, { ts: '2026-12-05T10:00:01.000Z' });
+    assert.ok(redraw.ok && JSON.parse(redraw.spec).title === '30 days', 'chart button returned the new chart');
+    const after = JSON.parse(await readFile(file, 'utf8')).messages[1];
+    assert.equal(after.content, original, 'message text unchanged (prompt cache)');
+    assert.equal(JSON.parse(after.chartViews[0]).title, '30 days', 'new chart kept as a view');
+    const missing = await press(5, { ts: '2026-12-05T10:00:01.000Z' });
+    assert.ok(missing.error, 'unknown button refused');
+    console.log('   ✓ Chart buttons (redraw in place, note, unknown button) OK');
+  }
 
   // Background agent loop must send the model's thinking back on the next round, with matching tool-call ids
   const agentRes = await fetch(`${base}/api/v1/chat/completions`, {

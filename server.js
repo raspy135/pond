@@ -62,6 +62,7 @@ import { runDream, undoLastDream, getDreamStatus } from './lib/dream.js';
 import { searchAll } from './lib/search.js';
 import { getEmailStore, ingestEmail, dismissEmail, dismissAllEmails } from './lib/email.js';
 import { getPublicMs365Status, startMs365DeviceLogin, disconnectMs365, syncMs365Emails } from './lib/ms365.js';
+import { runChartAction } from './lib/chart-actions.js';
 import { listEvents, addEvent, updateEvent, deleteEvent, syncIcsCalendar } from './lib/calendar.js';
 import { listWatches, createWatch, deleteWatch, checkSingleWatch } from './lib/watchers.js';
 import {
@@ -1193,6 +1194,18 @@ const server = http.createServer(async (req, res) => {
       if (!s) return sendJson(res, 404, { error: 'Chat not found' });
       broadcast({ type: 'sessions' });
       return sendJson(res, 200, { ok: true, workspace: ws?.id || null });
+    }
+    // A button on an inline chart (lib/chart-actions.js): the new chart replaces the old one in place.
+    if (req.method === 'POST' && pathname === '/api/charts/action') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const { status = 200, ...result } = await runChartAction({
+        sessionId: String(body?.sessionId || ''),
+        ts: String(body?.ts || ''),
+        content: typeof body?.content === 'string' ? body.content : '',
+        chart: body?.chart,
+        action: body?.action,
+      });
+      return sendJson(res, status, result);
     }
     // /goal <args> for a chat (works while a reply is running: status, pause, clear, add, gates…).
     if (req.method === 'POST' && pathname === '/api/goal') {

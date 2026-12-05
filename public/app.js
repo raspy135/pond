@@ -873,12 +873,59 @@ function addMessage(role, text, { proactive = false, tag = '' } = {}) {
   return body;
 }
 
-function renderAssistantBody(bodyEl, text) {
+// views: charts redrawn by their buttons ({ n: json }); the message text itself stays as the model wrote it.
+function renderAssistantBody(bodyEl, text, views = null) {
   bodyEl.classList.remove('streaming');
   bodyEl.dataset.rawText = text || '';
-  bodyEl.innerHTML = window.renderMarkdown ? window.renderMarkdown(text) : escapeHtml(text);
+  bodyEl._chartViews = views && typeof views === 'object' ? views : null;
+  bodyEl.innerHTML = window.renderMarkdown ? window.renderMarkdown(text, { chartViews: bodyEl._chartViews }) : escapeHtml(text);
   inkEmoji(bodyEl);
 }
+
+// ---------- Chart buttons (lib/chart-actions.js) ----------
+// A press runs Pond in the background; a new chart replaces the old one in place (with the Decode animation),
+// quietly — nothing is added to the chat. A press that changes nothing in the chart answers in a toast.
+function applyChartView(bodyEl, n, spec) {
+  if (!bodyEl || bodyEl._chartViews?.[n] === spec) return;
+  renderAssistantBody(bodyEl, bodyEl.dataset.rawText || '', { ...(bodyEl._chartViews || {}), [n]: spec });
+  const starts = new Map();
+  const loop = () => { if (decodeCharts(bodyEl, starts, n)) requestAnimationFrame(loop); };
+  loop();
+}
+async function pressChartAction(btn) {
+  const actions = btn.closest('.pc-actions');
+  const bodyEl = btn.closest('.msg-body');
+  const row = btn.closest('.msg-row');
+  if (!actions || !bodyEl || !row || btn.disabled) return;
+  const n = Number(actions.dataset.chart);
+  const chartEl = bodyEl.querySelector(`.pond-chart[data-chart="${n}"]`);
+  const setBusy = (on) => {
+    chartEl?.classList.toggle('pc-busy', on);
+    actions.querySelectorAll('.pc-act').forEach((b) => { b.disabled = on; });
+    btn.classList.toggle('pressed', on);
+  };
+  setBusy(true);
+  try {
+    const r = await fetch('/api/charts/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: currentSessionId, ts: row.dataset.ts || '', content: row.dataset.ts ? '' : bodyEl.dataset.rawText || '', chart: n, action: Number(btn.dataset.act) }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.error) throw new Error(d.error || `HTTP ${r.status}`);
+    if (d.ts) row.dataset.ts = d.ts;
+    if (d.spec) applyChartView(bodyEl, n, d.spec);
+    else if (d.note) showToast(d.note);
+  } catch (err) {
+    showToast(`${(window.t || ((x) => x))('Chart button failed')}: ${err.message || err}`);
+  } finally {
+    if (chartEl?.isConnected) setBusy(false);
+  }
+}
+messagesEl.addEventListener('click', (e) => {
+  const b = e.target.closest?.('.pc-act');
+  if (b) pressChartAction(b);
+});
 
 // "Ink" emoji (Plate look): common emoji become Pond's thin line icons in the text colour; the rest are drawn
 // as quiet monochrome symbols. Copying a message still copies the real emoji. Agent Hub → Appearance → Emoji.
@@ -964,11 +1011,12 @@ function chartSig(el, idx) {
   for (let i = 0; i < h.length; i += 5) x = (Math.imul(x, 31) + h.charCodeAt(i)) | 0;
   return `${idx}:${x}`;
 }
-function decodeCharts(root, starts) {
+function decodeCharts(root, starts, only = null) {
   if (!root || prefs.textAnim === 'ink' || matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
   const now = performance.now();
   let running = false;
   root.querySelectorAll('.pond-chart:not(.pc-pending)').forEach((el, idx) => {
+    if (only !== null && Number(el.dataset.chart) !== only) return;
     const sig = el.dataset.sig || (el.dataset.sig = chartSig(el, idx));
     if (!starts.has(sig)) starts.set(sig, now);
     const p = Math.min(1, (now - starts.get(sig)) / CHART_DECODE_MS);
@@ -3984,7 +4032,7 @@ async function loadConversation({ force = true, silent = false } = {}) {
         const bodyEl = addMessage('assistant', '', { proactive: !!m.proactive, tag: m.tag || '' });
         if (m.ts) bodyEl.closest('.msg-row').dataset.ts = m.ts;
         if (m.reasoning) addThoughtBlock(bodyEl.closest('.bubble'), m.reasoning, { open: false, label: 'Thought' });
-        renderAssistantBody(bodyEl, m.content || '');
+        renderAssistantBody(bodyEl, m.content || '', m.chartViews);
         if (m.pluginFooters) setMessageFooter(bodyEl, m.pluginFooters);
       } else if (m.role === 'user' && m.toolImage) {
         // A picture a tool showed the AI (an image file it read, a browser/Blender screenshot): part of the steps.
@@ -4285,6 +4333,13 @@ function connectEvents() {
     if (payload.type === 'sessions') {
       loadSessions();
       if (payload.deleted && payload.deleted === currentSessionId) loadConversation({ force: true }); // falls back to another chat
+      return;
+    }
+    if (payload.type === 'chart_updated') {
+      if (payload.sessionId === currentSessionId) {
+        const row = [...messagesEl.querySelectorAll('.msg-row[data-ts]')].find((r) => r.dataset.ts === payload.ts);
+        applyChartView(row?.querySelector('.msg-body'), payload.chart, payload.spec);
+      }
       return;
     }
     if (payload.type === 'settings_updated') { refreshState(); if (!$('#hubModal').hidden) loadAppearancePanel(); return; }

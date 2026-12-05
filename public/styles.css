@@ -1281,3 +1281,25 @@ html[data-look="plate"] .hub-hero { font-family: var(--serif); font-weight: 500;
   100% { transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) { .work-stack i { animation: none !important; } }
+
+/* Chart buttons (markdown.js chartBlock, app.js pressChartAction): flat, under the chart. */
+.pc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 14px; max-width: 640px; }
+.pc-act {
+  font: inherit; font-size: .76rem; font-style: normal; line-height: 1.2; padding: 6px 11px; min-height: 30px;
+  border: 1px solid var(--border); border-radius: 3px; background: none; color: var(--text-soft); cursor: pointer;
+  transition: border-color .12s, color .12s, background .12s;
+}
+.pc-act:hover:not(:disabled) { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.pc-act:disabled { opacity: .45; cursor: default; }
+.pc-act.pressed { opacity: 1; border-color: var(--accent); color: var(--accent); }
+@media (hover: none) { .pc-act { min-height: 36px; padding: 8px 13px; } }
+/* while a press is running: the chart dims and a light scans across it */
+.pond-chart.pc-busy { position: relative; overflow: hidden; }
+.pond-chart.pc-busy > :not(.pc-mosaic) { opacity: .45; transition: opacity .2s; }
+.pond-chart.pc-busy::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 28%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 22%, transparent), transparent);
+  animation: pc-busy-scan 1.3s ease-in-out infinite;
+}
+@keyframes pc-busy-scan { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
+@media (prefers-reduced-motion: reduce) { .pond-chart.pc-busy::after { animation: none; display: none; } }

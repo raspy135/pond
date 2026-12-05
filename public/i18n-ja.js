@@ -111,6 +111,7 @@ window.POND_I18N.ja = {
   "Install and run saved skills": "スキルのインストールと実行",
   "Saved artifacts and the audit log": "保存した成果物と操作ログ",
   "Back": "戻る",
+  "Chart button failed": "グラフのボタンが失敗しました",
   "Reply animation": "返信のアニメーション",
   "Decode — mosaic resolves into text": "デコード — モザイクが文字になる",
   "Ink — soft fade": "インク — ふわっと表示",

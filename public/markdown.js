@@ -377,8 +377,22 @@ ${user}
     return `<div class="pond-chart">${title}${legend}<svg role="img" aria-label="${esc(String(d.title || 'Chart'))}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${g.join('')}</svg></div>`;
   }
 
+  // A chart with its buttons ("actions": [{"label", "prompt"}], up to 4). data-chart is the block's place among the
+  // message's ```chart blocks: the server finds the chart by it (lib/chart-actions.js). Buttons wait until the
+  // reply is saved (off while streaming).
+  function chartBlock(code, streaming, n) {
+    const html = chartHtml(code, streaming);
+    if (!html) return null;
+    let acts = [];
+    try { const d = JSON.parse(code); acts = Array.isArray(d?.actions) ? d.actions.slice(0, 4) : []; } catch { /* still arriving */ }
+    const buttons = acts.map((a, k) => (a && a.label ? `<button type="button" class="pc-act" data-act="${k}"${streaming ? ' disabled' : ''}>${esc(String(a.label).slice(0, 40))}</button>` : '')).join('');
+    return html.replace('<div class="pond-chart', `<div data-chart="${n}" class="pond-chart`) + (buttons ? `<div class="pc-actions" data-chart="${n}">${buttons}</div>` : '');
+  }
+
   function renderMarkdown(src, opts = {}) {
     const streaming = Boolean(opts.streaming);
+    let chartN = 0; // ```chart blocks so far: a chart's number in the message
+    const views = opts.chartViews || null; // charts redrawn by their buttons: { n: json }
     const lines = String(src).split('\n');
     const out = [];
     let i = 0;
@@ -415,7 +429,9 @@ ${user}
           const hstyle = hm ? ` style="height:${Math.max(200, Math.min(1400, Number(hm[1])))}px"` : '';
           out.push(`<div class="artifact"><div class="artifact-bar"><span>html · <span class="artifact-id" title="Auto-saved id — ask Pond to reuse or edit it">${hid}</span></span><span class="artifact-actions">${copyLinkBtn(`/html/${hid}`)}<a class="artifact-btn" href="/html/${hid}" target="_blank" rel="noopener" title="Open full page">Open ↗</a></span></div><iframe sandbox="allow-scripts" loading="lazy"${hstyle} srcdoc="${esc(withPrelude(code))}"></iframe></div>`);
         } else if (lang === 'chart') {
-          out.push(chartHtml(code, streaming) || `<pre><code class="lang-json">${esc(code)}</code></pre>`);
+          const n = chartN++;
+          const spec = views && typeof views[n] === 'string' ? views[n] : code;
+          out.push(chartBlock(spec, streaming, n) || `<pre><code class="lang-json">${esc(code)}</code></pre>`);
         } else {
           out.push(`<pre><code class="lang-${esc(lang)}">${esc(code)}</code></pre>`);
         }
