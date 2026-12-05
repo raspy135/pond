@@ -34,7 +34,7 @@ import { markTurnCancelled,
 } from './lib/storage.js';
 import { isSmalltideUrl, smalltideUp, startSmalltide } from './lib/smalltide.js';
 import { openBrowser } from './lib/open-browser.js';
-import { findTailscale, servedUrl } from './lib/tailscale.js';
+import { findTailscale, servedUrl, phoneUrlCached } from './lib/tailscale.js';
 import { listWorkspaces, getWorkspace, createWorkspace, renameWorkspace, deleteWorkspace } from './lib/workspaces.js';
 import {
   CONFIG,
@@ -63,6 +63,8 @@ import { searchAll } from './lib/search.js';
 import { getEmailStore, ingestEmail, dismissEmail, dismissAllEmails } from './lib/email.js';
 import { getPublicMs365Status, startMs365DeviceLogin, disconnectMs365, syncMs365Emails } from './lib/ms365.js';
 import { runChartAction } from './lib/chart-actions.js';
+import { createPairingCode, pairProbe, probeForToken, pollProbe, probeResult, listProbes, removeProbe } from './lib/probes.js';
+import os from 'node:os';
 import { listEvents, addEvent, updateEvent, deleteEvent, syncIcsCalendar } from './lib/calendar.js';
 import { listWatches, createWatch, deleteWatch, checkSingleWatch } from './lib/watchers.js';
 import {
@@ -279,6 +281,55 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 // Paths that show your data. Everything else Pond serves (the app shell, icons, scripts) is the same for everyone.
 const PRIVATE_PATH = /^\/(api|share|html|artifacts|apps|appearance|files)(\/|$)/;
 const PAGE_PATH = /^\/(share|html|artifacts|apps|appearance)(\/|$)/;
+// The addresses other machines may reach this Pond at. The `tailscale serve` address works whatever POND_HOST is
+// (Tailscale passes it on to this computer, encrypted, no firewall rule needed). Plain IP addresses only when Pond
+// listens beyond this computer (POND_HOST=0.0.0.0) — by default it answers only 127.0.0.1.
+function pondAddresses() {
+  const out = [];
+  const served = phoneUrlCached(CONFIG.port);
+  if (served) out.push({ url: served, kind: 'tailscale' });
+  if (/^(127\.|localhost$|::1$)/.test(CONFIG.host)) return out;
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family !== 'IPv4' || a.internal || /^169\.254\./.test(a.address)) continue;
+      out.push({ url: `http://${a.address}:${CONFIG.port}`, kind: /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a.address) ? 'tailscale ip' : 'lan' });
+    }
+  }
+  return out;
+}
+
+// /probe/… : the installer and program (public: they hold no secrets), pairing (needs a one-time code) and the
+// probe's own polling (needs its token).
+const PROBE_DIR = path.join(path.dirname(PUBLIC), 'probe');
+async function handleProbeRoute(req, res, pathname) {
+  if (req.method === 'GET' && pathname === '/probe/install.sh') {
+    const host = String(req.headers.host || '');
+    if (!/^[A-Za-z0-9.\-:[\]]+$/.test(host)) return sendJson(res, 400, { error: 'bad host' });
+    // Through `tailscale serve` the request reaches Pond as plain http from a local proxy, but the address is https.
+    const proto = req.headers['x-forwarded-proto'] === 'https' || req.socket?.encrypted || /\.ts\.net(:\d+)?$/i.test(host) ? 'https' : 'http';
+    const sh = (await readFile(path.join(PROBE_DIR, 'install.sh'), 'utf8')).replace('__POND_URL__', `${proto}://${host}`);
+    res.writeHead(200, { 'Content-Type': 'text/x-shellscript; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(sh);
+  }
+  if (req.method === 'GET' && pathname === '/probe/probe.mjs') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(await readFile(path.join(PROBE_DIR, 'probe.mjs'), 'utf8'));
+  }
+  if (req.method === 'POST' && pathname === '/probe/pair') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const r = await pairProbe({ code: body?.code, name: body?.name, info: body?.info || {} });
+    return sendJson(res, r.error ? 403 : 200, r);
+  }
+  if (req.method === 'POST' && (pathname === '/probe/poll' || pathname === '/probe/result')) {
+    const probe = await probeForToken(req.headers.authorization);
+    if (!probe) return sendJson(res, 401, { error: 'unknown probe' });
+    const body = await readJsonBody(req).catch(() => ({}));
+    if (pathname === '/probe/poll') return pollProbe(probe, body?.info, res, sendJson);
+    return sendJson(res, probeResult(probe, body) ? 200 : 404, { ok: true });
+  }
+  return sendJson(res, 404, { error: 'Not found' });
+}
+
 function isPublicRequest(req, pathname) {
   if (!PRIVATE_PATH.test(pathname)) return true; // app shell, static files, /plugins/<id>/… (plugins check their own webhooks)
   if (req.method === 'GET' && pathname === '/api/health') return true;
@@ -358,6 +409,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    // ---------- Probes on other machines (lib/probes.js) — their own token, not a login ----------
+    if (pathname.startsWith('/probe/')) return await handleProbeRoute(req, res, pathname);
+
     // ---------- Login (lib/auth.js) ----------
     const who = identify(req, { port: CONFIG.port });
     if (req.method === 'GET' && pathname === '/login') return serveStatic(req, res, '/login.html');
@@ -1194,6 +1248,17 @@ const server = http.createServer(async (req, res) => {
       if (!s) return sendJson(res, 404, { error: 'Chat not found' });
       broadcast({ type: 'sessions' });
       return sendJson(res, 200, { ok: true, workspace: ws?.id || null });
+    }
+    // Machines (lib/probes.js): paired probes, pairing codes, remove.
+    if (req.method === 'GET' && pathname === '/api/probes') return sendJson(res, 200, { machines: await listProbes() });
+    if (req.method === 'POST' && pathname === '/api/probes/pair-code') {
+      const { code, expiresInMin } = createPairingCode();
+      return sendJson(res, 200, { code, expiresInMin, addresses: pondAddresses() });
+    }
+    if (req.method === 'POST' && pathname === '/api/probes/remove') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const ok = await removeProbe(String(body?.id || ''));
+      return sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'Machine not found' });
     }
     // A button on an inline chart (lib/chart-actions.js): the new chart replaces the old one in place.
     if (req.method === 'POST' && pathname === '/api/charts/action') {

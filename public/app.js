@@ -2862,7 +2862,66 @@ function switchHubTab(tabName, { open = true } = {}) {
   }
   if (tabName === 'mcp') { loadMcpDiscovery(); loadSearchSettings(); }
   if (tabName === 'sentinel') { loadFileRoot(); loadLoginPanel(); }
+  if (tabName === 'machines') loadMachinesPanel();
 }
+
+// ---------- Machines (Agent Hub → Machines, lib/probes.js) ----------
+let machinesTimer = null;
+const ago = (iso) => {
+  if (!iso) return 'never';
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(iso).toLocaleDateString();
+};
+async function loadMachinesPanel() {
+  const el = $('#hubMachinesList');
+  if (!el) return;
+  clearTimeout(machinesTimer);
+  const { machines = [] } = await fetch('/api/probes', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
+  el.innerHTML = machines.length ? '' : '<div class="empty">No machines yet.</div>';
+  for (const m of machines) {
+    const i = m.info || {};
+    const c = document.createElement('div');
+    c.className = 'hub-card machine-card';
+    const spec = [i.os, i.arch, i.cpus ? `${i.cpus} CPUs` : '', i.memGb ? `${i.memGb} GB` : ''].filter(Boolean).join(' · ');
+    c.innerHTML = `
+      <div class="card-top"><span class="inline-icon-text"><span class="machine-dot${m.online ? ' on' : ''}"></span><span>${escapeHtml(m.name)}</span></span>
+        <span class="card-meta">${m.online ? 'online' : `offline · seen ${escapeHtml(ago(m.lastSeen))}`}</span></div>
+      ${spec ? `<div class="card-text">${escapeHtml(spec)}</div>` : ''}
+      ${(i.gpus || []).length ? `<div class="card-meta">${i.gpus.map((g) => escapeHtml(g)).join('<br>')}</div>` : ''}
+      <div class="btn-group" style="margin-top:8px"><button class="btn sm danger" type="button" data-act="remove">Remove</button></div>`;
+    c.querySelector('[data-act="remove"]').onclick = async () => {
+      if (!confirm(`Remove ${m.name}? Its probe stops and Pond can no longer run anything there.`)) return;
+      await fetch('/api/probes/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: m.id }) });
+      loadMachinesPanel();
+    };
+    el.appendChild(c);
+  }
+  // While the panel is open, keep the list fresh (a machine being paired shows up by itself).
+  machinesTimer = setTimeout(() => { if (!$('#hubModal').hidden && $('.tab-panel[data-panel="machines"]').classList.contains('active')) loadMachinesPanel(); }, 4000);
+}
+$('#addMachineBtn')?.addEventListener('click', async () => {
+  const box = $('#machinePair');
+  const d = await fetch('/api/probes/pair-code', { method: 'POST' }).then((r) => r.json()).catch(() => ({}));
+  if (!d.code) { showToast('Could not make a pairing code'); return; }
+  const here = /^(localhost|127\.|\[::1\])/.test(location.hostname) ? [] : [{ url: location.origin, kind: 'this page' }];
+  const none = !here.length && !(d.addresses || []).length;
+  const addrs = [...here, ...(d.addresses || [])].filter((a, k, arr) => arr.findIndex((b) => b.url === a.url) === k);
+  let pick = addrs[0]?.url || location.origin;
+  const draw = () => {
+    const line = `curl -fsSL ${pick}/probe/install.sh | sh -s -- ${d.code}`;
+    box.innerHTML = `
+      <div class="section-sub">Run this on the machine</div>
+      <div class="card-meta" style="margin-bottom:8px">The code works once, for ${d.expiresInMin} minutes. The machine must reach Pond at the address below${addrs.length > 1 ? ' — pick one it can reach' : ''}.</div>
+      ${none ? `<div class="card-meta" style="margin-bottom:8px">Pond answers only this computer right now. Easiest: put both machines on Tailscale and turn on Pond's Tailscale address (Getting started › Put Pond on your phone) — no firewall rule needed. Or set <code>POND_HOST=0.0.0.0</code> in .env and allow port ${location.port || 8787} in Windows Firewall (needs admin).</div>` : ''}
+      ${addrs.length > 1 ? `<div class="btn-group machine-addrs">${addrs.map((a) => `<button type="button" class="btn sm${a.url === pick ? ' primary' : ''}" data-url="${escapeHtml(a.url)}">${escapeHtml(a.url.replace(/^https?:\/\//, ''))} <span class="card-meta">${escapeHtml(a.kind)}</span></button>`).join('')}</div>` : ''}
+      <pre class="machine-cmd"><code>${escapeHtml(line)}</code></pre>
+      <div class="btn-group"><button type="button" class="btn sm" data-act="copy">Copy</button></div>`;
+    box.querySelectorAll('[data-url]').forEach((b) => { b.onclick = () => { pick = b.dataset.url; draw(); }; });
+    box.querySelector('[data-act="copy"]').onclick = (e) => copyText(line, e.currentTarget);
+  };
+  draw();
+  box.hidden = false;
+});
 
 // ---------- Login (Agent Hub → Sentinel) ----------
 async function loadLoginPanel() {
@@ -3150,6 +3209,7 @@ async function loadHubData() {
     run_python: ['terminal', 'Run Python (also file listing & deleting)'],
     run_powershell: ['terminal', 'Run PowerShell'],
     run_shell: ['terminal', 'Run shell (Linux/macOS)'],
+    run_on_machine: ['terminal', 'Run on other machines'],
     write_file: ['file', 'Write & Edit Files'],
     http_request_write: ['globe', 'External API Write'],
     mcp_tool: ['plug', 'External MCP Tool'],

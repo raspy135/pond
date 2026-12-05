@@ -639,6 +639,18 @@ try {
     console.log('   ✓ Chart buttons (redraw in place, note, unknown button) OK');
   }
 
+  // Probes: installer served with this Pond's address, polling needs a probe token, machines listed
+  {
+    const sh = await fetch(`${base}/probe/install.sh`).then((r) => r.text());
+    assert.ok(sh.includes(`POND_URL="${base}"`), 'installer carries the Pond address');
+    assert.equal((await fetch(`${base}/probe/poll`, { method: 'POST' })).status, 401, 'poll without a probe token refused');
+    assert.equal((await fetch(`${base}/probe/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: 'NOPE' }) })).status, 403, 'bad pairing code refused');
+    const pc = await fetch(`${base}/api/probes/pair-code`, { method: 'POST' }).then((r) => r.json());
+    assert.ok(/^[A-Z0-9]{8}$/.test(pc.code), 'pairing code made');
+    assert.deepEqual((await fetch(`${base}/api/probes`).then((r) => r.json())).machines, [], 'no machines yet');
+    console.log('   ✓ Probe routes (installer, auth, pairing code) OK');
+  }
+
   // Background agent loop must send the model's thinking back on the next round, with matching tool-call ids
   const agentRes = await fetch(`${base}/api/v1/chat/completions`, {
     method: 'POST',

@@ -1303,3 +1303,10 @@ html[data-look="plate"] .hub-hero { font-family: var(--serif); font-weight: 500;
 }
 @keyframes pc-busy-scan { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
 @media (prefers-reduced-motion: reduce) { .pond-chart.pc-busy::after { animation: none; display: none; } }
+
+/* Machines (Agent Hub → Machines) */
+.machine-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .5; flex: 0 0 auto; }
+.machine-dot.on { background: var(--ok); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
+.machine-pair { margin-top: 16px; }
+.machine-addrs { margin-bottom: 8px; flex-wrap: wrap; }
+.machine-cmd { margin: 0 0 8px; padding: 10px 12px; background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; overflow-x: auto; font-size: .82rem; white-space: pre-wrap; word-break: break-all; }

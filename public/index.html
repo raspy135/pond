@@ -302,6 +302,7 @@
       <div class="tabs" id="hubTabs">
         <button class="tab active" data-tab="proactive"><span data-icon="zap" data-size="17"></span><span class="tab-text"><span class="tab-label">Proactive</span><span class="tab-desc">Check-ins, quiet hours, calendar</span></span><span class="tab-chev" data-icon="chevron-right" data-size="16"></span></button>
         <button class="tab" data-tab="llm"><span data-icon="cpu" data-size="17"></span><span class="tab-text"><span class="tab-label">LLM Engine</span><span class="tab-desc">Models and servers</span></span><span class="tab-chev" data-icon="chevron-right" data-size="16"></span></button>
+        <button class="tab" data-tab="machines"><span data-icon="terminal" data-size="17"></span><span class="tab-text"><span class="tab-label">Machines</span><span class="tab-desc">Other computers Pond can work on</span></span><span class="tab-chev" data-icon="chevron-right" data-size="16"></span></button>
         <button class="tab" data-tab="email"><span data-icon="mail" data-size="17"></span><span class="tab-text"><span class="tab-label">Email</span><span class="tab-desc">Gmail, Outlook 365, triage</span></span><span class="tab-chev" data-icon="chevron-right" data-size="16"></span></button>
         <button class="tab" data-tab="jobs"><span data-icon="clock" data-size="17"></span><span class="tab-text"><span class="tab-label">Routines & Watches</span><span class="tab-desc">Scheduled routines and page watches</span></span><span class="tab-chev" data-icon="chevron-right" data-size="16"></span></button>
         <button class="tab" data-tab="sentinel"><span data-icon="shield" data-size="17"></span><span class="tab-text"><span class="tab-label">Sentinel</span><span class="tab-desc">Login, file access, approvals</span></span><span class="tab-chev" data-icon="chevron-right" data-size="16"></span></button>
@@ -505,6 +506,12 @@
         </section>
 
         <!-- Tab 2: Email -->
+        <section class="tab-panel" data-panel="machines">
+          <div class="card-meta" style="margin-bottom:12px;">Put a probe on another computer (Linux or macOS) and Pond can run commands there, as that computer's user. The probe connects out to Pond, so nothing new listens on that machine. Every command goes through Sentinel (Run on other machines), and each machine keeps its own log in <code>~/.pond-probe/log.jsonl</code>.</div>
+          <div id="hubMachinesList" class="card-list"></div>
+          <div class="btn-group" style="margin-top:14px;"><button id="addMachineBtn" class="btn primary sm" type="button">Add a machine</button></div>
+          <div id="machinePair" class="machine-pair" hidden></div>
+        </section>
         <section class="tab-panel" data-panel="email">
           <div class="form-grid">
             <!-- Microsoft 365 / Outlook 365 Hosted Work Email (OAuth2 Graph API — works alongside Gmail!) -->
