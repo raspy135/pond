@@ -12,6 +12,7 @@
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* private mode */ } };
 
   const JA = /[぀-ヿ㐀-鿿ｦ-ﾟ]/;
+  const IOS = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)));
 
   // Markdown → something worth hearing: no code, URLs or markup.
   function plainText(md) {
@@ -61,13 +62,16 @@
     const exact = list.filter((v) => v.lang.toLowerCase().replace('_', '-') === lang.toLowerCase());
     return [...(exact.length ? exact : list)].sort((a, b) => rank(a) - rank(b))[0] || null;
   }
+  const langFor = (piece) => (JA.test(piece) ? 'ja-JP' : (/^ja/i.test(navigator.language) ? 'en-US' : navigator.language || 'en-US'));
   function voiceFor(piece) {
     if (settings.voice) {
       const v = voices().find((x) => x.voiceURI === settings.voice);
       if (v) return v;
     }
-    const lang = JA.test(piece) ? 'ja-JP' : (/^ja/i.test(navigator.language) ? 'en-US' : navigator.language || 'en-US');
-    return bestVoice(lang) || bestVoice('en-US');
+    // iPhone / iPad list "Enhanced" and "Premium" voices that may not be downloaded: one of those reads in silence.
+    // There only the language is set, and the system uses its own voice for it, which is always there.
+    if (IOS) return null;
+    return bestVoice(langFor(piece)) || bestVoice('en-US');
   }
 
   // ---------- Google Cloud voices (through Pond's /api/tts) ----------
@@ -98,6 +102,26 @@
     audio.play().catch(() => { unlocked = false; });
   };
   if (typeof document !== 'undefined') ['pointerdown', 'touchend', 'keydown'].forEach((ev) => document.addEventListener(ev, unlock, { capture: true, passive: true }));
+
+  // iPhone: speech only plays after the page has spoken once during a tap, so the first tap speaks a silent,
+  // empty utterance. ("touchend" / "click" count as a tap there; "pointerdown" does not.)
+  let primed = false;
+  let priming = false; // the silent utterance is still queued: stop() must not cancel it (cancel + speak drops speech)
+  const primeSpeech = () => {
+    if (primed || !synth || !IOS) return;
+    primed = true;
+    try {
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      priming = true;
+      u.onend = u.onerror = () => { priming = false; };
+      synth.speak(u);
+    } catch { primed = false; priming = false; }
+  };
+  if (typeof document !== 'undefined') ['touchend', 'click'].forEach((ev) => document.addEventListener(ev, primeSpeech, { capture: true, passive: true }));
+  // Safari 16.4+: play speech like media, so it is heard with the ring/silent switch on. Only while speaking:
+  // "playback" pauses other apps' music, so it goes back to "auto" afterwards.
+  const audioSession = (type) => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* unsupported */ } };
 
   // Sentences grouped by language into requests of up to ~600 characters (fewer requests, more natural phrasing).
   function groups(list) {
@@ -151,14 +175,16 @@
     if (id !== session || !current) return;
     const c = current;
     current = null;
+    audioSession('auto');
     if (c.onEnd) try { c.onEnd(); } catch { /* ignore */ }
   }
   function stop() {
     session++;
     const c = current;
     current = null;
-    if (synth) synth.cancel();
+    if (synth && !priming && (synth.speaking || synth.pending)) synth.cancel();
     if (audio && !audio.paused) audio.pause();
+    audioSession('auto');
     if (playing) playing();
     if (c?.onEnd) try { c.onEnd(); } catch { /* ignore */ }
   }
@@ -170,6 +196,7 @@
     if (!list.length) { if (onEnd) onEnd(); return null; }
     const id = ++session;
     current = { id, onEnd };
+    audioSession('playback');
     if (useGoogle() && audio) speakGoogle(list, id);
     else speakBrowser(list, id);
     return id;
@@ -183,7 +210,7 @@
       const piece = list[i++];
       const u = new SpeechSynthesisUtterance(piece);
       const v = voiceFor(piece);
-      if (v) { u.voice = v; u.lang = v.lang; }
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = langFor(piece);
       u.rate = Number(settings.rate) || 1;
       u.onend = next;
       u.onerror = (e) => { if (e.error === 'interrupted' || e.error === 'canceled') return; next(); };
