@@ -107,6 +107,9 @@ const prefs = {
   get emoji() { return localStorage.getItem('pond_emoji') || 'ink'; },
   set emoji(v) { localStorage.setItem('pond_emoji', v); },
   set look(v) { localStorage.setItem('pond_look', v); },
+  // How a streaming reply appears: "decode" (mosaic -> glyph noise -> text) or "ink" (a soft fade).
+  get textAnim() { return localStorage.getItem('pond_text_anim') || 'decode'; },
+  set textAnim(v) { localStorage.setItem('pond_text_anim', v); },
 };
 
 const icon = (name, size = 15, cls = '') => (window.flatIcon ? window.flatIcon(name, size, cls) : '');
@@ -894,9 +897,22 @@ const EMOJI_RE = /\p{Extended_Pictographic}(?:\uFE0F|\u20E3|[\u{1F3FB}-\u{1F3FF}
 // Streaming text "settles like ink": the newest characters are faint and a little soft, older ones solid.
 // Re-applied after every paint of a streaming reply (the markdown is re-rendered, so this is stateless).
 const INK_FADE_CHARS = 24;
+// "Decode": the newest characters arrive as a coarse mosaic, break up into glyph noise, then lock into the real
+// text. The real character keeps its place (only hidden, the glyph is drawn over it), so lines never jump.
+const DECODE_BLOCKS = 3;  // newest characters: solid mosaic blocks
+const DECODE_NOISE = 11;  // then glyph noise, flickering, until this many characters from the end
+const DECODE_MOSAIC = '█▓▒▚▞▙▟▛▜';
+const DECODE_GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜ0123456789<>/\\=+*#%&$?ABCDEFHKLMNRSTUVXYZ';
+const decodeGlyph = (set, key) => {
+  let h = Math.imul(key ^ 0x9e3779b9, 2654435761) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  return set[h % set.length];
+};
 function inkFade(root, count = INK_FADE_CHARS) {
+  const decode = prefs.textAnim !== 'ink';
+  const flicker = Math.floor(performance.now() / 55); // glyphs change about 18 times a second
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (n.parentElement?.closest('.katex') || !n.nodeValue.trim() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    acceptNode: (n) => (n.parentElement?.closest('.katex, svg, .pond-chart') || !n.nodeValue.trim() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
@@ -911,13 +927,93 @@ function inkFade(root, count = INK_FADE_CHARS) {
       const span = document.createElement('span');
       span.className = 'ink-in';
       span.textContent = ch;
-      span.style.opacity = (0.12 + 0.88 * ((fromEnd - 1) / count)).toFixed(2);
-      if (fromEnd <= 6) span.style.filter = `blur(${((7 - fromEnd) * 0.18).toFixed(2)}px)`;
+      if (decode && fromEnd <= DECODE_NOISE && /\S/.test(ch)) {
+        const key = i * 4096 + (chars.length - take + j) + flicker * 7919;
+        const block = fromEnd <= DECODE_BLOCKS;
+        span.className = block ? 'ink-in dc dc-block' : 'ink-in dc';
+        span.dataset.g = decodeGlyph(block ? DECODE_MOSAIC : DECODE_GLYPHS, key);
+        span.style.setProperty('--dc', ((fromEnd - 1) / DECODE_NOISE).toFixed(2)); // 0 = newest
+      } else if (decode) {
+        // Just decoded: sharp, settling from the accent colour into the text colour.
+        const k = (fromEnd - DECODE_NOISE) / (count - DECODE_NOISE);
+        if (k < 0.35) span.classList.add('dc-lock');
+        span.style.opacity = (0.55 + 0.45 * k).toFixed(2);
+      } else {
+        span.style.opacity = (0.12 + 0.88 * ((fromEnd - 1) / count)).toFixed(2);
+        if (fromEnd <= 6) span.style.filter = `blur(${((7 - fromEnd) * 0.18).toFixed(2)}px)`;
+      }
       frag.append(span);
     });
     nodes[i].replaceWith(frag);
     done += take;
   }
+}
+
+// "Decode" for charts in a reply that is arriving: a chart shows up under a mosaic that breaks up from left to
+// right, the last cells flickering as glyphs, while its numbers roll and then lock. The reply is re-rendered every
+// frame, so this runs on the chart's age, not on its element: each call puts on the look for that moment.
+const CHART_DECODE_MS = 1100;
+const hash01 = (k) => {
+  let h = Math.imul(k ^ 0x9e3779b9, 2654435761) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  return (h % 1000) / 999;
+};
+function chartSig(el, idx) {
+  const h = el.innerHTML;
+  let x = h.length;
+  for (let i = 0; i < h.length; i += 5) x = (Math.imul(x, 31) + h.charCodeAt(i)) | 0;
+  return `${idx}:${x}`;
+}
+function decodeCharts(root, starts) {
+  if (!root || prefs.textAnim === 'ink' || matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  const now = performance.now();
+  let running = false;
+  root.querySelectorAll('.pond-chart:not(.pc-pending)').forEach((el, idx) => {
+    const sig = el.dataset.sig || (el.dataset.sig = chartSig(el, idx));
+    if (!starts.has(sig)) starts.set(sig, now);
+    const p = Math.min(1, (now - starts.get(sig)) / CHART_DECODE_MS);
+    chartDecodeFrame(el, p, now);
+    if (p < 1) running = true;
+  });
+  return running;
+}
+function chartDecodeFrame(el, p, now) {
+  let m = el.querySelector(':scope > .pc-mosaic');
+  const nums = el.querySelectorAll('svg text, .pc-stat b, .pc-spark > b');
+  if (p >= 1) {
+    m?.remove();
+    el.classList.remove('pc-decoding');
+    nums.forEach((t) => { if (t.dataset.orig !== undefined) { t.textContent = t.dataset.orig; delete t.dataset.orig; } });
+    return;
+  }
+  el.classList.add('pc-decoding');
+  if (!m) {
+    // cells of about 20px: a mosaic, whatever the chart's size
+    const cols = Math.max(6, Math.round(el.clientWidth / 20)), rows = Math.max(2, Math.round(el.clientHeight / 20));
+    m = document.createElement('div');
+    m.className = 'pc-mosaic';
+    m.setAttribute('aria-hidden', 'true');
+    m.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+    m.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+    m.dataset.cols = cols;
+    for (let i = 0; i < cols * rows; i++) m.append(document.createElement('i'));
+    el.append(m);
+  }
+  const cols = Number(m.dataset.cols), flick = Math.floor(now / 55);
+  m.childNodes.forEach((c, i) => {
+    const at = 0.12 + 0.62 * ((i % cols) / cols) + 0.26 * hash01(i * 7 + 3); // when this cell clears
+    const left = at - p;
+    if (left <= 0) { if (c.className !== 'x') { c.className = 'x'; c.textContent = ''; c.style.removeProperty('--a'); } return; }
+    if (left < 0.1) { c.className = 'g'; c.textContent = decodeGlyph(DECODE_GLYPHS, i * 131 + flick); c.style.removeProperty('--a'); return; }
+    c.className = 'b';
+    c.textContent = '';
+    c.style.setProperty('--a', `${Math.round(14 + 46 * hash01(i * 13 + (flick >> 2)))}%`);
+  });
+  nums.forEach((t, k) => {
+    if (t.dataset.orig === undefined) t.dataset.orig = t.textContent;
+    const orig = t.dataset.orig;
+    t.textContent = p < 0.5 + 0.45 * hash01(k * 17 + 5) ? orig.replace(/\d/g, (d, j) => String(Math.floor(hash01(k * 97 + j * 13 + flick) * 9.99))) : orig;
+  });
 }
 
 function inkEmoji(root) {
@@ -965,8 +1061,8 @@ document.addEventListener('copy', (e) => {
 // case) costs nothing to draw, and a block that is still growing only appends what's new (see setThoughtText).
 function addThoughtBlock(bubbleEl, text, { open = false, label = 'Thought' } = {}) {
   const details = document.createElement('details');
-  details.className = 'thought-trace';
-  details.innerHTML = `<summary>${icon('bulb', 12)}<span class="thought-label">${escapeHtml(label)}</span></summary><div class="thought-body"></div>`;
+  details.className = label === 'Thought' ? 'thought-trace' : 'thought-trace live'; // live: still thinking
+  details.innerHTML = `<summary><span class="thought-icon">${icon('bulb', 12)}</span><span class="thought-label">${escapeHtml(label)}</span>${icon('chevron-right', 11, 'thought-chev')}</summary><div class="thought-body"></div>`;
   details._text = text || '';
   details._shown = 0; // characters of _text already on the page
   details._node = document.createTextNode('');
@@ -977,6 +1073,13 @@ function addThoughtBlock(bubbleEl, text, { open = false, label = 'Thought' } = {
   if (bodyEl) bubbleEl.insertBefore(details, bodyEl);
   else bubbleEl.appendChild(details);
   return details;
+}
+
+function markThoughtDone(details) {
+  if (!details) return;
+  details.classList.remove('live');
+  const lbl = details.querySelector('.thought-label');
+  if (lbl && lbl.dataset.done !== '1') { lbl.dataset.done = '1'; lbl.textContent = 'Thought'; }
 }
 
 function syncThoughtText(details) {
@@ -992,8 +1095,34 @@ function setThoughtText(details, text) {
 function createWorkingIndicator(label = 'Thinking…') {
   const el = document.createElement('div');
   el.className = 'working-indicator';
-  el.innerHTML = `<span class="working-dots"><span></span><span></span><span></span></span><span class="working-label">${escapeHtml(label)}</span>`;
+  el.innerHTML = `<span class="work-stack" aria-hidden="true"><i class="ws-next"></i></span><span class="working-label"${label === 'Thinking…' ? ' hidden' : ''}>${escapeHtml(label)}</span>`;
   return el;
+}
+
+// Time spent, shown as stones instead of a number: every second a small stone drops onto the pile, and stones
+// merge like coins into bigger ones (5 s, 10 s, 30 s, 1 min, 5 min, 10 min, 30 min, 1 h), biggest on the left.
+const STONES = [3600, 1800, 600, 300, 60, 30, 10, 5, 1];
+function stonesFor(secs) {
+  const out = [];
+  let left = Math.max(0, Math.floor(secs));
+  for (const d of STONES) { while (left >= d && out.length < 24) { out.push(d); left -= d; } }
+  return out;
+}
+function updateWorkStack(el, secs) {
+  const stack = el?.querySelector('.work-stack');
+  if (!stack) return;
+  const next = stonesFor(secs);
+  const prev = (stack.dataset.stones || '').split(',').filter(Boolean).map(Number);
+  if (next.join(',') === prev.join(',')) return;
+  stack.dataset.stones = next.join(',');
+  const ghost = stack.querySelector('.ws-next');
+  stack.querySelectorAll('.ws-b').forEach((b) => b.remove());
+  next.forEach((d, i) => {
+    const b = document.createElement('i');
+    b.className = `ws-b ws-${d}`;
+    if (prev[i] !== d) b.classList.add(d === 1 ? 'drop' : 'merge'); // the stone that just fell, or the coin just made
+    stack.insertBefore(b, ghost);
+  });
 }
 
 function addToolTrace(name, args, result) {
@@ -1200,9 +1329,11 @@ function createTurnView({ startedAt = Date.now() } = {}) {
   newBubble();
   let baseWorkLabel = 'Thinking…';
   const refreshWorkText = () => {
-    const secs = Math.floor((Date.now() - startedAt) / 1000);
     const lbl = workingEl.querySelector('.working-label');
-    if (lbl) lbl.textContent = secs >= 2 ? `${baseWorkLabel} (${secs}s)` : baseWorkLabel;
+    if (lbl && lbl.dataset.src !== baseWorkLabel) { lbl.dataset.src = baseWorkLabel; lbl.textContent = baseWorkLabel; } // set once: the translation replaces the text
+    // Plain thinking needs no words (the stones and the Thought chip show it); tool steps and compaction keep theirs.
+    if (lbl) lbl.hidden = baseWorkLabel === 'Thinking…';
+    updateWorkStack(workingEl, (Date.now() - startedAt) / 1000);
   };
   const setWorkingLabel = (txt) => { baseWorkLabel = txt; refreshWorkText(); };
   const workTicker = setInterval(refreshWorkText, 1000);
@@ -1215,6 +1346,12 @@ function createTurnView({ startedAt = Date.now() } = {}) {
   // Only the display is paced: v.acc always holds everything that arrived.
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   v.shown = 0;
+  v.chartStarts = new Map(); // chart signature -> when it first appeared (decodeCharts)
+  const animateCharts = () => {
+    if (v.chartRaf || !decodeCharts(bubbleBody, v.chartStarts)) return;
+    const loop = () => { v.chartRaf = 0; if (decodeCharts(bubbleBody, v.chartStarts)) v.chartRaf = requestAnimationFrame(loop); };
+    v.chartRaf = requestAnimationFrame(loop);
+  };
   const paint = ({ fade = true } = {}) => {
     let n = v.shown;
     const c = v.acc.charCodeAt(n - 1);
@@ -1224,6 +1361,7 @@ function createTurnView({ startedAt = Date.now() } = {}) {
     bubbleBody.innerHTML = window.renderMarkdown ? window.renderMarkdown(text, { streaming: true }) : escapeHtml(text);
     inkEmoji(bubbleBody);
     if (fade) inkFade(bubbleBody);
+    if (v.chartRaf) decodeCharts(bubbleBody, v.chartStarts); else animateCharts();
     v.paintedLen = n;
     follow();
   };
@@ -1306,7 +1444,7 @@ function createTurnView({ startedAt = Date.now() } = {}) {
       follow();
     } else if (payload.type === 'token') {
       workingEl.hidden = true;
-      if (v.thoughtEl && v.thoughtEl.querySelector('.thought-label').textContent !== 'Thought') { flushThought(); v.thoughtEl.querySelector('.thought-label').textContent = 'Thought'; }
+      if (v.thoughtEl && v.thoughtEl.classList.contains('live')) { flushThought(); markThoughtDone(v.thoughtEl); }
       if (v.hadToolSinceText && v.acc && !v.acc.endsWith('\n')) v.acc += '\n\n';
       v.hadToolSinceText = false;
       v.acc += payload.text;
@@ -1326,6 +1464,7 @@ function createTurnView({ startedAt = Date.now() } = {}) {
       // model read it, and carry on in a new bubble below it.
       stopText();
       flushThought();
+      markThoughtDone(v.thoughtEl);
       workingEl.remove();
       msgRow.classList.remove('is-working');
       if (v.acc) { renderAssistantBody(bubbleBody, v.acc); setMood(msgRow, 'happy'); }
@@ -1364,10 +1503,10 @@ function createTurnView({ startedAt = Date.now() } = {}) {
     clearInterval(workTicker);
     workingEl.remove();
     msgRow.classList.remove('is-working');
-    if (v.thoughtEl) v.thoughtEl.querySelector('.thought-label').textContent = 'Thought';
+    if (v.thoughtEl) markThoughtDone(v.thoughtEl);
     if (notice) bubbleBody.innerHTML = `<span class="inline-icon-text">${icon('refresh', 14)}<span>${escapeHtml(notice)}</span></span>`;
     else if (stopped) { if (v.acc) renderAssistantBody(bubbleBody, `${v.acc}\n\n*(stopped)*`); else bubbleBody.textContent = '(stopped)'; }
-    else if (v.acc) { renderAssistantBody(bubbleBody, v.acc); autoReadReply(bubbleBody, v.acc); }
+    else if (v.acc) { renderAssistantBody(bubbleBody, v.acc); animateCharts(); autoReadReply(bubbleBody, v.acc); }
     else if (v.asked) { bubbleBody.remove(); if (!v.thoughtEl) msgRow.remove(); } // the question is the card below
     else if (!msgRow.classList.contains('error')) bubbleBody.textContent = '(no response)';
     setMood(msgRow, msgRow.classList.contains('error') ? 'sad' : stopped ? 'sleepy' : 'happy');
@@ -2545,13 +2684,44 @@ async function loadEmailDrawer() {
   }
 }
 
-// ---------- Agent Hub Modal ----------
-async function openHub(tabName = 'proactive') {
+// ---------- Agent Hub: a full-screen settings page ----------
+// Wide screens show the section list beside the open section. Narrow screens show the list first and open one
+// section at a time (like a phone's Settings), with Back. Opening the hub and a section on a phone pushes a
+// history entry, so the phone's own back gesture steps back too.
+const hubNarrow = () => window.matchMedia('(max-width: 860px)').matches;
+let hubLastTab = 'proactive';
+let hubHistory = 0; // history entries the hub pushed and has not popped yet
+function hubPush() {
+  try { history.pushState({ pondHub: true }, ''); hubHistory++; } catch { /* no history API */ }
+}
+async function openHub(tabName = null) {
   closeAllDrawers();
-  $('#hubModal').hidden = false;
-  switchHubTab(tabName);
+  const hub = $('#hubModal');
+  if (hub.hidden) {
+    hub.classList.remove('panel-open');
+    hub.hidden = false;
+    hubPush();
+  }
+  switchHubTab(tabName || hubLastTab, { open: Boolean(tabName) });
   await loadHubData();
 }
+function hubShowList() {
+  $('#hubModal').classList.remove('panel-open');
+}
+function closeHub() {
+  const hub = $('#hubModal');
+  hub.hidden = true;
+  hub.classList.remove('panel-open');
+  if (hubHistory) { const n = hubHistory; hubHistory = 0; history.go(-n); }
+}
+window.addEventListener('popstate', () => {
+  if (!hubHistory) return;
+  hubHistory--;
+  const hub = $('#hubModal');
+  if (hub.hidden) return;
+  if (hub.classList.contains('panel-open') && hubNarrow()) hubShowList();
+  else { hub.hidden = true; hub.classList.remove('panel-open'); }
+});
 
 async function loadMcpDiscovery() {
   const discEl = $('#hubMcpDiscovered');
@@ -2625,9 +2795,23 @@ async function loadMcpDiscovery() {
   }
 }
 
-function switchHubTab(tabName) {
+function switchHubTab(tabName, { open = true } = {}) {
+  const hub = $('#hubModal');
+  const tab = $(`#hubTabs .tab[data-tab="${tabName}"]`);
+  if (!tab) tabName = 'proactive';
+  hubLastTab = tabName;
   $$('#hubTabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tabName));
   $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === tabName));
+  const label = ($(`#hubTabs .tab[data-tab="${tabName}"] .tab-label`)?.textContent || '').trim();
+  $('#hubTitle').textContent = label;
+  $('#hubHero').textContent = label;
+  $('#hubBody').scrollTop = 0;
+  if (open && !hub.classList.contains('panel-open')) {
+    hub.classList.add('panel-open');
+    if (hubNarrow()) hubPush();
+  } else if (!open) {
+    hub.classList.remove('panel-open');
+  }
   if (tabName === 'mcp') { loadMcpDiscovery(); loadSearchSettings(); }
   if (tabName === 'sentinel') { loadFileRoot(); loadLoginPanel(); }
 }
@@ -3086,6 +3270,12 @@ async function loadAppearancePanel() {
   if (!el.dataset.lookWired) {
     el.dataset.lookWired = '1';
     el.addEventListener('click', (e) => {
+      const ab = e.target.closest('.anim-opt');
+      if (ab) {
+        prefs.textAnim = ab.dataset.anim;
+        el.querySelectorAll('.anim-opt').forEach((x) => x.classList.toggle('primary', x === ab));
+        return;
+      }
       const eb = e.target.closest('.emoji-opt');
       if (eb) {
         prefs.emoji = eb.dataset.emoji;
@@ -3114,6 +3304,11 @@ async function loadAppearancePanel() {
       <button type="button" class="btn sm look-opt${prefs.look === 'pond' ? ' primary' : ''}" data-look="pond">Pond — green, ink and mint</button>
       <button type="button" class="btn sm look-opt${prefs.look === 'plate' ? ' primary' : ''}" data-look="plate">Plate — serif, quiet</button>
       <button type="button" class="btn sm look-opt${prefs.look === 'classic' ? ' primary' : ''}" data-look="classic">Classic</button>
+    </div>
+    <div class="section-sub">Reply animation <span class="card-meta">(this device)</span></div>
+    <div class="btn-group" style="margin-bottom:14px">
+      <button type="button" class="btn sm anim-opt${prefs.textAnim !== 'ink' ? ' primary' : ''}" data-anim="decode">Decode — mosaic resolves into text</button>
+      <button type="button" class="btn sm anim-opt${prefs.textAnim === 'ink' ? ' primary' : ''}" data-anim="ink">Ink — soft fade</button>
     </div>
     <div class="section-sub">Emoji in answers <span class="card-meta">(Plate look, this device)</span></div>
     <div class="btn-group" style="margin-bottom:14px">
@@ -3276,7 +3471,7 @@ async function loadSkillsPanel() {
         ${s.source ? '<button class="btn sm" data-act="update">Update</button>' : ''}
         ${s.builtin || s.kind === 'external' ? '' : '<button class="btn danger sm" data-act="del">Delete</button>'}
       </div>`;
-    c.querySelector('[data-act="run"]').onclick = () => { $('#hubModal').hidden = true; sendMessage(`/${s.name}`); };
+    c.querySelector('[data-act="run"]').onclick = () => { closeHub(); sendMessage(`/${s.name}`); };
     c.querySelector('[data-act="view"]').onclick = async () => {
       const pre = c.querySelector('.skill-md');
       if (pre.hidden && !pre.textContent) pre.textContent = (await fetch(`/api/skills/${s.name}`).then((r) => r.json())).markdown || '';
@@ -4483,17 +4678,25 @@ $('#approvalsBtn').addEventListener('click', () => {
   $('#sentinelBanner').scrollIntoView({ behavior: 'smooth' });
 });
 
-$('#hubBtn').addEventListener('click', () => openHub('proactive'));
-$('#openHubFooter').addEventListener('click', () => openHub('proactive'));
+$('#hubBtn').addEventListener('click', () => openHub());
+$('#openHubFooter').addEventListener('click', () => openHub());
+$$('#hubModal .hub-close').forEach((b) => b.addEventListener('click', closeHub));
+$('#hubModal .hub-back').addEventListener('click', () => {
+  if (hubHistory) history.back();
+  else hubShowList();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || $('#hubModal').hidden || !$('#emailViewModal').hidden) return;
+  if (e.target.closest?.('select')) return;
+  if (hubNarrow() && $('#hubModal').classList.contains('panel-open')) { $('#hubModal .hub-back').click(); return; }
+  closeHub();
+});
 
 $$('.close-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     const id = btn.dataset.close;
     if (id) $(`#${id}`).hidden = true;
   });
-});
-$('#hubModal').addEventListener('click', (e) => {
-  if (e.target === $('#hubModal')) $('#hubModal').hidden = true;
 });
 $$('#hubTabs .tab').forEach((t) => t.addEventListener('click', () => switchHubTab(t.dataset.tab)));
 

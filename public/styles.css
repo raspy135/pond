@@ -343,12 +343,42 @@ body {
   max-width: 100%; overflow: hidden;
 }
 .thought-trace summary {
-  list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-  padding: 3px 9px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--border);
-  font-size: .72rem; color: var(--muted); user-select: none;
+  position: relative; overflow: hidden;
+  list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+  padding: 4px 9px 4px 8px; border-radius: 3px; background: none; border: 1px solid var(--border);
+  font-size: .72rem; letter-spacing: .02em; color: var(--muted); user-select: none;
+  transition: border-color .15s, color .15s;
 }
 .thought-trace summary::-webkit-details-marker { display: none; }
 .thought-trace summary:hover { border-color: var(--accent); color: var(--text-soft); }
+.thought-icon { display: inline-flex; color: var(--accent); opacity: .75; }
+.thought-chev { opacity: .55; transition: transform .2s ease; }
+.thought-trace[open] .thought-chev { transform: rotate(90deg); }
+/* Still thinking: the bulb glows and flickers like a filament warming up, light sweeps across the label,
+   and a thin scan runs along the bottom edge. */
+.thought-trace.live summary { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.thought-trace.live .thought-icon { opacity: 1; animation: th-filament 2.4s ease-in-out infinite; }
+.thought-trace.live .thought-label {
+  color: transparent; -webkit-background-clip: text; background-clip: text;
+  background-image: linear-gradient(100deg, var(--muted) 0 38%, var(--text) 50%, var(--muted) 62% 100%);
+  background-size: 260% 100%; animation: th-shine 1.9s linear infinite;
+}
+.thought-trace.live summary::after {
+  content: ""; position: absolute; left: 0; bottom: 0; height: 1px; width: 40%;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: th-scan 1.6s ease-in-out infinite;
+}
+@keyframes th-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes th-scan { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes th-filament {
+  0%, 100% { filter: drop-shadow(0 0 0 transparent); opacity: .7; }
+  8% { opacity: 1; } 11% { opacity: .55; } 14% { opacity: 1; }
+  50% { filter: drop-shadow(0 0 3px var(--accent)); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thought-trace.live :is(.thought-icon, .thought-label), .thought-trace.live summary::after { animation: none; }
+  .thought-trace.live .thought-label { color: var(--text-soft); background: none; }
+}
 .thought-body {
   /* plain text in the flow of the message: no inner scroll box, read it like the reply itself */
   margin: 8px 0 4px; padding: 0 0 0 12px; border-left: 2px solid var(--border);
@@ -1103,3 +1133,151 @@ html[data-skin="pond"] .pond-chart .pc-l { font-family: var(--mono); }
 @media (max-width: 600px) { .tool-group { padding: 0 14px 0 52px; } }
 html[data-look="plate"] .tool-group > summary { background: none; border-radius: 4px; }
 @media (max-width: 640px) { .tool-group-count { max-width: 62%; overflow: hidden; text-overflow: ellipsis; } }
+
+/* ======================================================================================================
+   Agent Hub — a full-screen settings page. Flat: hairlines and one accent bar, no shadows or cards.
+   Wide screens: the section list on the left, the open section on the right.
+   Narrow screens: the list first (like a phone's Settings), one section at a time with Back.
+   ====================================================================================================== */
+.hub {
+  position: fixed; inset: 0; z-index: 70; background: var(--bg); color: var(--text);
+  display: grid; grid-template-columns: 264px minmax(0, 1fr);
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  animation: hub-in .18s ease-out;
+}
+@keyframes hub-in { from { opacity: 0; transform: translateY(8px); } }
+.hub-nav { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--border); }
+.hub-bar { display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 22px; flex: 0 0 auto; }
+.hub-heading { flex: 1; font-size: .7rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+
+.hub .tabs { display: flex; flex-direction: column; gap: 0; padding: 0 0 20px; margin: 0; border: 0; background: none; overflow: hidden auto; flex: 1; }
+.hub .tab {
+  position: relative; display: flex; align-items: center; gap: 13px; width: 100%; min-height: 44px; padding: 8px 22px;
+  border: 0; border-radius: 0; background: none; color: var(--text-soft); text-align: left; white-space: normal;
+  font: inherit; font-size: .9rem; font-style: normal; cursor: pointer; transition: background .12s, color .12s;
+}
+.hub .tab > [data-icon] { color: var(--muted); display: inline-flex; flex: 0 0 auto; transition: color .12s; }
+.hub .tab:hover { background: var(--accent-soft); color: var(--text); }
+.hub .tab.active { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.hub .tab.active > [data-icon] { color: var(--accent); }
+.hub .tab.active::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+.hub .tab-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.hub .tab-desc { display: none; font-size: .78rem; font-weight: 400; color: var(--muted); font-style: normal; }
+.hub .tab > .tab-chev { display: none; color: var(--muted); flex: 0 0 auto; }
+
+.hub-main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.hub-main-bar { display: none; }
+.hub-close {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 38px; height: 38px;
+  border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--text-soft); cursor: pointer;
+  transition: color .12s, border-color .12s, background .12s;
+}
+.hub-close:hover { color: var(--text); border-color: var(--text-soft); background: var(--accent-soft); }
+.hub-nav .hub-close { display: none; }
+.hub-close-float { position: absolute; top: 13px; right: 22px; z-index: 2; }
+.hub-back {
+  display: inline-flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px 0 2px; border: 0; background: none;
+  color: var(--accent); font: inherit; font-size: 1rem; cursor: pointer; justify-self: start;
+}
+.hub-title { font-size: 1rem; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+
+.hub-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 44px 56px 96px; }
+.hub-body > * { max-width: 780px; }
+.hub-hero {
+  font-size: 2rem; font-weight: 600; line-height: 1.15; letter-spacing: -.01em; margin: 0 0 26px; padding-bottom: 16px;
+  border-bottom: 1px solid var(--border); padding-right: 56px;
+}
+html[data-look="plate"] .hub-hero { font-family: var(--serif); font-weight: 500; letter-spacing: 0; }
+
+/* Forms on the page: a little more air, flat inputs, accent-coloured controls. */
+.hub .form-grid { gap: 14px; }
+.hub .form-grid label { font-size: .8rem; gap: 6px; }
+.hub :is(.form-grid, .inline-form) :is(input[type="text"], input[type="password"], input[type="number"], input[type="url"], input[type="email"], select, textarea),
+.hub .inline-row input {
+  border-radius: 4px; padding: 9px 11px; font-size: .9rem; background: var(--panel); transition: border-color .12s;
+}
+.hub :is(input, select, textarea):focus { outline: none; border-color: var(--accent); }
+.hub input:is([type="checkbox"], [type="radio"]) { accent-color: var(--accent); width: 17px; height: 17px; flex: 0 0 auto; }
+.hub .section-sub { margin-top: 30px; margin-bottom: 10px; }
+.hub .tab-panel > .section-sub:first-child { margin-top: 0; }
+
+@media (prefers-reduced-motion: reduce) { .hub, .hub.panel-open .hub-main { animation: none !important; } }
+
+@media (max-width: 860px) {
+  .hub { grid-template-columns: minmax(0, 1fr); }
+  .hub-nav { background: var(--bg); border-right: 0; }
+  .hub-main { display: none; background: var(--bg); }
+  .hub.panel-open .hub-nav { display: none; }
+  .hub.panel-open .hub-main { display: flex; animation: hub-push .2s ease-out; }
+  @keyframes hub-push { from { opacity: 0; transform: translateX(28px); } }
+
+  .hub-bar { height: 58px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--border); }
+  .hub-heading { font-size: 1.45rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
+  html[data-look="plate"] .hub-heading { font-family: var(--serif); font-weight: 500; }
+  .hub-nav .hub-close { display: inline-flex; }
+  .hub-close-float, .hub-hero { display: none; }
+  .hub-main-bar { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; padding: 0 8px; background: var(--bg); }
+  .hub-main-bar .hub-close { justify-self: end; }
+
+  .hub .tabs { padding: 6px 0 calc(24px + env(safe-area-inset-bottom, 0px)); }
+  .hub .tab { min-height: 64px; padding: 10px 16px 10px 18px; gap: 15px; font-size: 1rem; color: var(--text); border-bottom: 1px solid var(--border); }
+  .hub .tab:hover { background: none; }
+  .hub .tab:active { background: var(--accent-soft); }
+  .hub .tab.active { background: none; font-weight: 400; }
+  .hub .tab.active::before { display: none; }
+  .hub .tab.active > [data-icon], .hub .tab > [data-icon] { color: var(--accent); }
+  .hub .tab-desc { display: block; }
+  .hub .tab > .tab-chev { display: inline-flex; }
+
+  .hub-body { padding: 20px 16px calc(64px + env(safe-area-inset-bottom, 0px)); }
+  /* 16px or more: iOS Safari stops zooming into the field on tap */
+  .hub :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) { font-size: 16px !important; padding: 11px 12px; }
+  .hub input:is([type="checkbox"], [type="radio"]) { width: 21px; height: 21px; }
+  .hub .form-grid label.checkbox-field, .hub .form-grid div.checkbox-field label { min-height: 40px; font-size: .95rem; }
+  .hub .btn { min-height: 40px; }
+  .hub .btn.sm { min-height: 36px; }
+}
+
+/* Reply animation "Decode" (app.js inkFade): the real character stays in place, hidden; its glyph is drawn over it. */
+.ink-in.dc { position: relative; color: transparent; }
+.ink-in.dc::after {
+  content: attr(data-g); position: absolute; left: 0; right: 0; top: 0; text-align: center; overflow: hidden;
+  color: var(--accent); opacity: calc(.45 + .55 * (1 - var(--dc, 0))); font-family: ui-monospace, Consolas, monospace; font-weight: 400; font-style: normal;
+}
+.ink-in.dc-block::after { opacity: calc(.35 + .4 * (1 - var(--dc, 0))); transform: scaleX(1.05); }
+.ink-in.dc-lock { color: var(--accent); }
+.msg-body :is(pre, code) .ink-in.dc::after { color: var(--muted); }
+/* "Decode" for charts (app.js decodeCharts): a mosaic over the chart that clears from left to right. */
+.pond-chart.pc-decoding { position: relative; }
+.pc-mosaic { position: absolute; inset: 0; display: grid; pointer-events: none; overflow: hidden; }
+.pc-mosaic i { display: flex; align-items: center; justify-content: center; font: 400 11px ui-monospace, Consolas, monospace; font-style: normal; color: var(--accent); overflow: hidden; }
+.pc-mosaic i.b { background: color-mix(in srgb, var(--accent) var(--a, 30%), var(--bg)); }
+.pc-mosaic i.g { background: var(--bg); }
+.msg-row.slip .pc-mosaic i:is(.b, .g) { --bg: var(--panel); }
+
+/* Thinking time as a pile of stones (app.js updateWorkStack): a stone a second, merging like coins. */
+.work-stack { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; flex: 0 0 auto; }
+.work-stack i { display: block; flex: 0 0 auto; width: var(--s, 5px); height: var(--s, 5px); background: var(--accent); border-radius: 1px; }
+.work-stack .ws-1 { --s: 5px; opacity: .55; }
+.work-stack .ws-5 { --s: 8px; opacity: .8; }
+.work-stack .ws-10 { --s: 10px; }
+.work-stack .ws-30 { --s: 12px; }
+/* minutes and up: a coin rim */
+.work-stack :is(.ws-60, .ws-300, .ws-600, .ws-1800, .ws-3600) { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 3px var(--bg); }
+.work-stack .ws-60 { --s: 14px; }
+.work-stack .ws-300 { --s: 15px; }
+.work-stack .ws-600 { --s: 16px; }
+.work-stack .ws-1800 { --s: 17px; }
+.work-stack .ws-3600 { --s: 18px; box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 3px var(--bg), inset 0 0 0 5px var(--accent), inset 0 0 0 6px var(--bg); }
+/* the next stone, hovering where it will land */
+.work-stack .ws-next { --s: 5px; background: none; outline: 1px solid var(--accent); outline-offset: -1px; align-self: flex-start; margin-left: 1px; animation: ws-hover 1s ease-in-out infinite; }
+.work-stack .drop { animation: ws-drop .34s cubic-bezier(.35, 1.5, .55, 1); }
+.work-stack .merge { animation: ws-merge .5s ease-out; }
+@keyframes ws-hover { 0%, 100% { transform: translateY(0); opacity: .35; } 50% { transform: translateY(3px); opacity: .9; } }
+@keyframes ws-drop { from { transform: translateY(-14px); } }
+@keyframes ws-merge {
+  0% { transform: scale(.3); box-shadow: 0 0 0 0 var(--accent-soft); filter: brightness(1.6); }
+  55% { transform: scale(1.22); box-shadow: 0 0 0 5px var(--accent-soft); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .work-stack i { animation: none !important; } }
