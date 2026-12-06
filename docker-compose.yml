@@ -13,7 +13,7 @@ services:
     build: .
     image: pond
     restart: unless-stopped
-    env_file: .env
+    env_file: ${POND_ENV_FILE:-.env}   # family members: family/<name>/.env (scripts/family.mjs)
     environment:
       POND_HOST: 0.0.0.0
       PORT: "8787"

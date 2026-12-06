@@ -33,6 +33,21 @@ and `~/.agents/skills`); the originals in `data\` stay as they are. Your files a
 `container-stop.bat` stops the container; its data stays in the `pond` volume. `start.bat` runs Pond without
 the container again, from `data\` as it was when you moved — what happened in the container stays in the volume.
 
+## A Pond for each family member (experimental)
+
+`family-add.bat` (or `node scripts/family.mjs add <name>`) starts another Pond next to yours, for one person:
+
+- its own container and volume (`pond-<name>`), port (8788, 8789…) and files folder (`~/Pond Family/<name>`),
+- the model and search settings from your `.env`; email, calendar and machines are theirs to set up,
+- an HTTPS address through Tailscale Serve on port 8443 or 10000 (Tailscale allows those two besides 443),
+- a login password, shown once,
+- **no probe on your computer** (`POND_LOCAL_PROBE=off`): their Pond reaches only machines they pair themselves.
+
+Their settings are in `family\<name>\.env`. `family-list.bat` lists them; `family-remove.bat <name>` stops one and
+keeps its data (`family-add.bat <name>` starts it again); `family-remove.bat <name> --delete-data` deletes its data
+too (the files folder stays). Their devices need to be on your tailnet, or share this computer with them in the
+Tailscale admin console.
+
 ## Notes
 
 - Paths: in the container your files are under `/files`; Pond knows that is `POND_FILES_DIR` on your computer.

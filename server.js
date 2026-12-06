@@ -292,14 +292,15 @@ function pondAddresses() {
   const local = { url: `http://127.0.0.1:${CONFIG.port}`, kind: 'this computer' }; // a probe on the PC Pond runs on
   // POND_URLS: more addresses to offer (in a container its own network addresses mean nothing to other machines).
   for (const u of String(process.env.POND_URLS || '').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter(Boolean)) out.push({ url: u, kind: 'lan' });
-  if (IN_CONTAINER || /^(127\.|localhost$|::1$)/.test(CONFIG.host)) return [...out, local];
+  const withLocal = CONFIG.localProbe ? [local] : [];
+  if (IN_CONTAINER || /^(127\.|localhost$|::1$)/.test(CONFIG.host)) return [...out, ...withLocal];
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) {
       if (a.family !== 'IPv4' || a.internal || /^169\.254\./.test(a.address)) continue;
       out.push({ url: `http://${a.address}:${CONFIG.port}`, kind: /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a.address) ? 'tailscale ip' : 'lan' });
     }
   }
-  return [...out, local];
+  return [...out, ...withLocal];
 }
 
 // /probe/… : the installer and program (public: they hold no secrets), pairing (needs a one-time code) and the
@@ -317,7 +318,7 @@ async function handleProbeRoute(req, res, pathname, url) {
     if (ps) {
       const code = String(url.searchParams.get('code') || '').toUpperCase();
       const name = String(url.searchParams.get('name') || '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 40);
-      const local = code === 'LOCAL' && isDirectLocal(req); // the PC Pond runs on (probe/install-local.bat)
+      const local = code === 'LOCAL' && CONFIG.localProbe && isDirectLocal(req); // the PC Pond runs on (probe/install-local.bat)
       if (!local && !/^[A-Z0-9]{8}$/.test(code)) return sendJson(res, 400, { error: 'code missing — copy the whole line from Agent Hub › Machines' });
       text = text.replace('__CODE__', code).replace('__NAME__', name);
     }
@@ -333,6 +334,7 @@ async function handleProbeRoute(req, res, pathname, url) {
     // On the PC Pond runs on, pairing needs no code. The custom header keeps web pages out: a browser has to ask
     // first (CORS) before it may send it, and Pond never says yes.
     if (String(body?.code || '').toUpperCase() === 'LOCAL') {
+      if (!CONFIG.localProbe) return sendJson(res, 403, { error: 'This Pond has no probe on the computer it runs on (POND_LOCAL_PROBE=off): pair with a code from Agent Hub › Machines.' });
       if (!isDirectLocal(req) || req.headers['x-pond-probe'] !== 'local') return sendJson(res, 403, { error: 'Pairing without a code works only on the computer Pond runs on.' });
       body.code = createPairingCode().code;
     }

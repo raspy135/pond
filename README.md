@@ -95,6 +95,8 @@ npm start                   # or start.bat / ./start.sh
 - Drives a real browser through Microsoft's Playwright MCP server — e.g. "unsubscribe me from these promos". With Chrome installed, setup points it at your own Chrome (via the Playwright MCP Bridge extension), so it is signed in where you are.
 - Works in your open Blender scenes (Blender 5.1+) through the official Blender Lab MCP server — setup offers it when Blender is installed.
 - Looks at images: image files, its own charts, and browser / Blender screenshots (with a vision-capable model).
+- Reaches **your other computers** — a second PC, a Mac, a Linux box or GPU server — through a small probe you install
+  with one line: commands, Python, long-running jobs and MCP servers there. [How →](#your-other-computers)
 - Runs Python, reads and writes files, searches the web, schedules recurring routines and watches pages / feeds.
 - Every side effect (sending email, running code, external tools…) goes through **Sentinel**, an out-of-band approval gate.
 
@@ -211,6 +213,37 @@ the chat, then install it from the browser (**Share → Add to Home Screen** on 
 It gets its own icon and full-screen window, and when Pond updates the page (say, from a morning routine), the app
 shows the new version.
 
+## Your other computers
+
+Pond can work on your other machines too — run commands and Python there, start a model server or a training run on
+a GPU box and check on it later, or use an MCP server that runs there (its tools show up like any other).
+
+1. **Agent Hub (⚙️) → Machines → Add a machine** shows a one-line installer with a pairing code (good for 15 minutes).
+2. Run that line on the other machine (PowerShell on Windows, a terminal on macOS / Linux). It needs no admin rights:
+   it brings its own Node.js if needed, pairs, and starts the probe at sign-in.
+3. Ask Pond: "on spark-1, how much GPU memory is free?"
+
+The probe calls Pond (it needs to reach Pond's address — Tailscale is easiest, or `POND_HOST=0.0.0.0` on your
+network); nothing on the other machine listens for connections. It runs as that machine's user, every command goes
+through Sentinel, it updates itself when Pond does, and **Remove** in Agent Hub uninstalls it.
+
+## Run it in Docker (optional)
+
+Pond normally runs as a plain program, and that stays the simplest way. Docker is for when you want Pond kept apart
+from your computer — or one Pond per family member on the same PC. Everything keeps working: your computer is reached
+through its probe, like any other machine (PowerShell, Blender, the browser, devices on your network), and a model
+server on `localhost` still means your computer.
+
+**Move your Pond into a container** (Windows, with [Docker Desktop](https://www.docker.com/products/docker-desktop/)):
+pair this computer in Agent Hub → Machines, add a few lines to `.env`, stop Pond, run **`container-start.bat`**.
+Your data is copied into the container; the original `data\` stays as it was. Back: `container-stop.bat`, then
+`start.bat`. Details: [docs/container.md](docs/container.md).
+
+**A Pond for each family member** (experimental) — run **`family-add.bat`** and type a name. It starts their own Pond next to
+yours — their own login, chats, email, files and Pond Share — gives it an HTTPS address on your tailnet and prints
+the password. Their Pond can't touch your computer or your data; to let it use their own Mac, they add it under
+Machines. `family-list.bat` shows them, `family-remove.bat` stops one (its data is kept).
+
 ## Configure
 
 Most settings live in **Agent Hub** (⚙️ in the app). The basics are in `.env`:
@@ -290,6 +323,11 @@ several endpoints, context length, reasoning effort, and `"inputTypes": ["text",
   devices. `POND_HOST=0.0.0.0` opens it to your local network; the login still applies.
 - Sentinel is an approval gate, not a sandbox: approved Python / shell runs with your user's permissions.
 - Keep Pond private (localhost or Tailscale) anyway: the login protects your data, but Pond can run code.
+- **Probes** pair with a one-time code (or, on the computer Pond runs on, a local-only request) and get their own
+  token; removing one revokes it. A probe runs only what Pond sends it, as that machine's user.
+- **In Docker**, Pond's Python, shell and file tools stay inside its container; your computer is reached only
+  through its probe, with Sentinel approvals. Family members' Ponds are separate containers with no probe on your
+  computer (`POND_LOCAL_PROBE=off`), so they can't reach your files or your Pond's data.
 
 ## Architecture
 
@@ -308,14 +346,18 @@ lib/
   push.js            Web Push (VAPID + aes128gcm, zero-dependency)
   skills.js          built-in, user and shared (~/.agents/skills) skills
   skill-install.js   install skills from GitHub (npx skills add sources)
+  probes.js          other machines: pairing, long-poll work queue, shell / Python / jobs / MCP there
+  container.js       running in Docker: localhost means the host
   plugins.js         plugin runtime (API v1)
   htmlcache.js       auto-saved HTML / 3D from chat
   storage.js · config.js · llm-config.js · notifications.js
 public/              PWA: app.js, markdown.js (HTML / 3D previews), mascot.js, service worker, vendor/three
 skills/              built-in skills (e.g. dashboard)
 plugins/             plugins (e.g. toks)
+probe/               the probe (one file, no dependencies) and its installers
 scripts/setup.mjs    first-run setup
-install.sh · install.ps1
+scripts/family.mjs   family members' Ponds (family-add.bat …)
+install.sh · install.ps1 · Dockerfile · docker-compose.yml
 ```
 
 All data is plain JSON under `data/` (git-ignored).

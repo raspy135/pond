@@ -18,11 +18,12 @@ if (process.env.POND_CONTAINER_CHILD) {
   srv.close();
   const { CONFIG } = await import('../lib/config.js');
   assert.equal(CONFIG.hostMachine, 'box', 'settings from the environment');
+  assert.equal(CONFIG.localProbe, false, 'a family Pond has no probe on this computer (POND_LOCAL_PROBE=off)');
   process.exit(0);
 }
 
 const child = spawn(process.execPath, [new URL(import.meta.url).pathname], {
-  env: { ...process.env, POND_CONTAINER_CHILD: '1', POND_IN_CONTAINER: '1', POND_HOST_ALIAS: '127.0.0.2', PORT: '18787', POND_HOST_MACHINE: 'box', OPEN_DOTS_DATA_DIR: '/tmp/pond-container-test' },
+  env: { ...process.env, POND_CONTAINER_CHILD: '1', POND_IN_CONTAINER: '1', POND_HOST_ALIAS: '127.0.0.2', PORT: '18787', POND_HOST_MACHINE: 'box', POND_LOCAL_PROBE: 'off', OPEN_DOTS_DATA_DIR: '/tmp/pond-container-test' },
   stdio: 'inherit',
 });
 const code = await new Promise((r) => child.on('exit', r));
