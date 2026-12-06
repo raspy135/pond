@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,10 +19,11 @@ await ensureData();
 const sendJson = (res, status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 const readBody = async (req) => { let b = ''; for await (const c of req) b += c; return b ? JSON.parse(b) : {}; };
 const server = http.createServer(async (req, res) => {
-  const body = await readBody(req);
+  const body = req.method === 'POST' ? await readBody(req) : {};
   if (req.url === '/probe/pair') { const r = await P.pairProbe(body); return sendJson(res, r.error ? 403 : 200, r); }
+  if (req.url === '/probe/probe.mjs') { res.writeHead(200); return res.end(await readFile(path.join(ROOT, 'probe/probe.mjs'), 'utf8')); }
   const probe = await P.probeForToken(req.headers.authorization);
-  if (!probe) return sendJson(res, 401, { error: 'unknown probe' });
+  if (!probe) return sendJson(res, 401, { error: 'unknown probe', revoked: await P.isRevokedToken(req.headers.authorization) });
   if (req.url === '/probe/poll') return P.pollProbe(probe, body.info, res, sendJson);
   if (req.url === '/probe/result') return sendJson(res, P.probeResult(probe, body) ? 200 : 404, { ok: true });
   sendJson(res, 404, {});
@@ -76,9 +77,66 @@ try {
     const log = (await readFile(path.join(probeDir, 'log.jsonl'), 'utf8')).trim().split('\n');
     assert.ok(log.length >= 5, 'the probe keeps its own log');
 
+    // MCP through the probe: Pond keeps the server's command, the probe starts it on first use and passes messages.
+    const fake = path.join(tmp, 'fake-mcp.mjs');
+    await writeFile(fake, `import readline from 'node:readline';
+const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+readline.createInterface({ input: process.stdin }).on('line', (l) => {
+  const m = JSON.parse(l);
+  if (m.id === undefined) return;
+  if (m.method === 'initialize') out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'fake' } } });
+  else if (m.method === 'tools/list') out({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'echo', description: 'Echo', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } }] } });
+  else if (m.method === 'tools/call') out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: m.params.arguments.text + ' pid ' + process.pid }] } });
+  else out({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'no such method' } });
+});
+`);
+    const M = await import('../lib/mcp.js');
+    const servers = await M.addMcpServer({ name: 'fake', transport: 'probe', machine: 'test-box', command: process.execPath, args: [fake] });
+    const fs = servers.find((x) => x.name === 'fake');
+    assert.equal(fs.status, 'connected', `MCP on the probe connected: ${fs.error}`);
+    assert.deepEqual(fs.tools.map((t) => t.name), ['echo'], 'its tools listed');
+    assert.ok(M.getDynamicMcpToolDefs().some((d) => d.function.name === 'mcp_fake_echo'), 'offered to the model like any MCP tool');
+    const e1 = await M.executeMcpTool('mcp_fake_echo', { text: 'hello' });
+    assert.match(e1.content[0].text, /^hello pid \d+/, 'tool call went through the probe');
+    await P.callProbe('test-box', { type: 'mcp_stop', server: 'fake' }); // as if the machine restarted
+    const e2 = await M.executeMcpTool('mcp_fake_echo', { text: 'again' });
+    assert.match(e2.content[0].text, /^again pid \d+/, 'a stopped server starts again by itself');
+    assert.notEqual(e1.content[0].text.split('pid ')[1], e2.content[0].text.split('pid ')[1], 'new process');
+    await M.removeMcpServer('fake');
+    assert.ok(!M.getDynamicMcpToolDefs().some((d) => d.function.name === 'mcp_fake_echo'), 'removed');
+
+    // Self-update: a probe of another version takes Pond's and exits 75 for its service to restart it.
+    const oldDir = path.join(tmp, 'old');
+    await import('node:fs/promises').then((f) => f.mkdir(oldDir, { recursive: true }));
+    const oldFile = path.join(oldDir, 'probe.mjs');
+    await writeFile(oldFile, (await readFile(path.join(ROOT, 'probe/probe.mjs'), 'utf8')).replace(/^const VERSION = '[^']+'/m, "const VERSION = '0.0.1'"));
+    const upd = spawn(process.execPath, [oldFile, 'run'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let updOut = ''; upd.stdout.on('data', (b) => { updOut += b; }); upd.stderr.on('data', (b) => { updOut += b; });
+    const updCode = await new Promise((r) => { upd.on('exit', r); setTimeout(() => r('still running'), 15000); });
+    if (updCode !== 75) { try { upd.kill(); } catch { /* gone */ } }
+    assert.equal(updCode, 75, `old probe updated itself and asked for a restart: ${updOut}`);
+    assert.ok(!(await readFile(oldFile, 'utf8')).includes("const VERSION = '0.0.1'"), 'file replaced with the served version');
+
     assert.ok(await P.removeProbe(m.id), 'removed');
     const exit = await new Promise((r) => { child.on('exit', (c) => r(c)); setTimeout(() => r('still running'), 5000); });
     assert.equal(exit, 3, 'the probe stops when removed');
+    const { existsSync } = await import('node:fs');
+    assert.ok(!existsSync(probeDir), 'and uninstalls itself (its folder, token and log are gone)');
+    const back = await node(['run']); // a probe that comes back with a removed machine's token: nothing to run
+    assert.equal(back.status, 2, 'nothing left to start');
+    // Removed while it was away: on its next connection it learns that and uninstalls too.
+    const dir2 = path.join(tmp, 'away'), env2 = { ...env, POND_PROBE_DIR: dir2 };
+    assert.equal((await node(['pair', url, P.createPairingCode().code, 'away'], env2)).status, 0);
+    const away = (await P.listProbes()).find((x) => x.name === 'away');
+    await P.removeProbe(away.id);
+    assert.equal((await node(['run'], env2)).status, 3, 'removed while away: stops');
+    assert.ok(!existsSync(dir2), 'and uninstalls itself');
+    // A token Pond never knew (e.g. Pond's data was reset): it stops but deletes nothing.
+    const dir3 = path.join(tmp, 'stranger');
+    await import('node:fs/promises').then((f) => f.mkdir(dir3, { recursive: true }));
+    await writeFile(path.join(dir3, 'config.json'), JSON.stringify({ server: url, token: 'probe_unknown', name: 'x' }));
+    assert.equal((await node(['run'], { ...env, POND_PROBE_DIR: dir3 })).status, 3, 'unknown token: stops');
+    assert.ok(existsSync(path.join(dir3, 'config.json')), 'but keeps its files');
     assert.equal(P.hasProbes(), false);
     console.log('probes tests passed');
   }

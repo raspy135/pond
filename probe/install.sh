@@ -1,8 +1,8 @@
 #!/bin/sh
-# Pond probe installer (Linux / macOS). Pond serves this script with its own address filled in:
+# Pond probe installer (Linux / macOS; Windows has install.ps1). Pond serves this script with its own address filled in:
 #   curl -fsSL http://<pond>:8787/probe/install.sh | sh -s -- <code> [name]
 # Installs Node.js if needed (nvm, no sudo), puts the probe in ~/.pond-probe, pairs it with the code from
-# Agent Hub › Machines and starts it as a user service (systemd) that comes back after a reboot.
+# Agent Hub › Machines and starts it as a user service (systemd, or launchd on macOS) that comes back after a reboot.
 set -e
 POND_URL="__POND_URL__"
 CODE="$1"
@@ -32,7 +32,27 @@ mkdir -p "$DIR"
 curl -fsSL "$POND_URL/probe/probe.mjs" -o "$DIR/probe.mjs"
 "$NODE" "$DIR/probe.mjs" pair "$POND_URL" "$CODE" "$NAME"
 
-if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+if [ "$(uname)" = "Darwin" ]; then
+  # macOS: a launchd agent that starts at login and comes back if it stops.
+  PLIST="$HOME/Library/LaunchAgents/net.pond.probe.plist"
+  mkdir -p "$HOME/Library/LaunchAgents"
+  cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>net.pond.probe</string>
+  <key>ProgramArguments</key><array><string>$NODE</string><string>$DIR/probe.mjs</string><string>run</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$(dirname "$NODE"):/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>StandardOutPath</key><string>$DIR/probe.log</string>
+  <key>StandardErrorPath</key><string>$DIR/probe.log</string>
+</dict></plist>
+EOF
+  launchctl bootout "gui/$(id -u)/net.pond.probe" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$PLIST"
+  say "Running as a login agent. Stop it any time: launchctl bootout gui/$(id -u)/net.pond.probe"
+elif command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
   mkdir -p "$HOME/.config/systemd/user"
   cat > "$HOME/.config/systemd/user/pond-probe.service" <<EOF
 [Unit]

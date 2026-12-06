@@ -63,7 +63,7 @@ import { searchAll } from './lib/search.js';
 import { getEmailStore, ingestEmail, dismissEmail, dismissAllEmails } from './lib/email.js';
 import { getPublicMs365Status, startMs365DeviceLogin, disconnectMs365, syncMs365Emails } from './lib/ms365.js';
 import { runChartAction } from './lib/chart-actions.js';
-import { createPairingCode, pairProbe, probeForToken, pollProbe, probeResult, listProbes, removeProbe } from './lib/probes.js';
+import { createPairingCode, pairProbe, probeForToken, isRevokedToken, pollProbe, probeResult, listProbes, removeProbe } from './lib/probes.js';
 import os from 'node:os';
 import { listEvents, addEvent, updateEvent, deleteEvent, syncIcsCalendar } from './lib/calendar.js';
 import { listWatches, createWatch, deleteWatch, checkSingleWatch } from './lib/watchers.js';
@@ -288,28 +288,38 @@ function pondAddresses() {
   const out = [];
   const served = phoneUrlCached(CONFIG.port);
   if (served) out.push({ url: served, kind: 'tailscale' });
-  if (/^(127\.|localhost$|::1$)/.test(CONFIG.host)) return out;
+  const local = { url: `http://127.0.0.1:${CONFIG.port}`, kind: 'this computer' }; // a probe on the PC Pond runs on
+  if (/^(127\.|localhost$|::1$)/.test(CONFIG.host)) return [...out, local];
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) {
       if (a.family !== 'IPv4' || a.internal || /^169\.254\./.test(a.address)) continue;
       out.push({ url: `http://${a.address}:${CONFIG.port}`, kind: /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a.address) ? 'tailscale ip' : 'lan' });
     }
   }
-  return out;
+  return [...out, local];
 }
 
 // /probe/… : the installer and program (public: they hold no secrets), pairing (needs a one-time code) and the
 // probe's own polling (needs its token).
 const PROBE_DIR = path.join(path.dirname(PUBLIC), 'probe');
-async function handleProbeRoute(req, res, pathname) {
-  if (req.method === 'GET' && pathname === '/probe/install.sh') {
+async function handleProbeRoute(req, res, pathname, url) {
+  if (req.method === 'GET' && (pathname === '/probe/install.sh' || pathname === '/probe/install.ps1')) {
     const host = String(req.headers.host || '');
     if (!/^[A-Za-z0-9.\-:[\]]+$/.test(host)) return sendJson(res, 400, { error: 'bad host' });
     // Through `tailscale serve` the request reaches Pond as plain http from a local proxy, but the address is https.
     const proto = req.headers['x-forwarded-proto'] === 'https' || req.socket?.encrypted || /\.ts\.net(:\d+)?$/i.test(host) ? 'https' : 'http';
-    const sh = (await readFile(path.join(PROBE_DIR, 'install.sh'), 'utf8')).replace('__POND_URL__', `${proto}://${host}`);
-    res.writeHead(200, { 'Content-Type': 'text/x-shellscript; charset=utf-8', 'Cache-Control': 'no-store' });
-    return res.end(sh);
+    const ps = pathname.endsWith('.ps1');
+    let text = (await readFile(path.join(PROBE_DIR, ps ? 'install.ps1' : 'install.sh'), 'utf8')).replace('__POND_URL__', `${proto}://${host}`);
+    // PowerShell's `irm … | iex` can't pass arguments: the code (and an optional name) ride in the URL.
+    if (ps) {
+      const code = String(url.searchParams.get('code') || '').toUpperCase();
+      const name = String(url.searchParams.get('name') || '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 40);
+      const local = code === 'LOCAL' && isDirectLocal(req); // the PC Pond runs on (probe/install-local.bat)
+      if (!local && !/^[A-Z0-9]{8}$/.test(code)) return sendJson(res, 400, { error: 'code missing — copy the whole line from Agent Hub › Machines' });
+      text = text.replace('__CODE__', code).replace('__NAME__', name);
+    }
+    res.writeHead(200, { 'Content-Type': `${ps ? 'text/plain' : 'text/x-shellscript'}; charset=utf-8`, 'Cache-Control': 'no-store' });
+    return res.end(text);
   }
   if (req.method === 'GET' && pathname === '/probe/probe.mjs') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -317,12 +327,18 @@ async function handleProbeRoute(req, res, pathname) {
   }
   if (req.method === 'POST' && pathname === '/probe/pair') {
     const body = await readJsonBody(req).catch(() => ({}));
+    // On the PC Pond runs on, pairing needs no code. The custom header keeps web pages out: a browser has to ask
+    // first (CORS) before it may send it, and Pond never says yes.
+    if (String(body?.code || '').toUpperCase() === 'LOCAL') {
+      if (!isDirectLocal(req) || req.headers['x-pond-probe'] !== 'local') return sendJson(res, 403, { error: 'Pairing without a code works only on the computer Pond runs on.' });
+      body.code = createPairingCode().code;
+    }
     const r = await pairProbe({ code: body?.code, name: body?.name, info: body?.info || {} });
     return sendJson(res, r.error ? 403 : 200, r);
   }
   if (req.method === 'POST' && (pathname === '/probe/poll' || pathname === '/probe/result')) {
     const probe = await probeForToken(req.headers.authorization);
-    if (!probe) return sendJson(res, 401, { error: 'unknown probe' });
+    if (!probe) return sendJson(res, 401, { error: 'unknown probe', revoked: await isRevokedToken(req.headers.authorization) });
     const body = await readJsonBody(req).catch(() => ({}));
     if (pathname === '/probe/poll') return pollProbe(probe, body?.info, res, sendJson);
     return sendJson(res, probeResult(probe, body) ? 200 : 404, { ok: true });
@@ -410,7 +426,7 @@ const server = http.createServer(async (req, res) => {
 
   try {
     // ---------- Probes on other machines (lib/probes.js) — their own token, not a login ----------
-    if (pathname.startsWith('/probe/')) return await handleProbeRoute(req, res, pathname);
+    if (pathname.startsWith('/probe/')) return await handleProbeRoute(req, res, pathname, url);
 
     // ---------- Login (lib/auth.js) ----------
     const who = identify(req, { port: CONFIG.port });

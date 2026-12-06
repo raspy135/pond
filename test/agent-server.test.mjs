@@ -648,6 +648,13 @@ try {
     const pc = await fetch(`${base}/api/probes/pair-code`, { method: 'POST' }).then((r) => r.json());
     assert.ok(/^[A-Z0-9]{8}$/.test(pc.code), 'pairing code made');
     assert.deepEqual((await fetch(`${base}/api/probes`).then((r) => r.json())).machines, [], 'no machines yet');
+    const pairLocal = (headers) => fetch(`${base}/probe/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ code: 'LOCAL', name: 'this-pc' }) });
+    assert.equal((await pairLocal({})).status, 403, 'code-free pairing needs the probe header (keeps web pages out)');
+    const lp = await pairLocal({ 'X-Pond-Probe': 'local' }).then((r) => r.json());
+    assert.ok(lp.token && lp.name === 'this-pc', 'code-free pairing works from this computer');
+    const ps = await fetch(`${base}/probe/install.ps1?code=LOCAL`).then((r) => r.text());
+    assert.ok(ps.includes("$Code = 'LOCAL'") && ps.includes(`$PondUrl = '${base}'`), 'Windows installer filled in');
+    await fetch(`${base}/api/probes/remove`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: lp.id }) });
     console.log('   ✓ Probe routes (installer, auth, pairing code) OK');
   }
 

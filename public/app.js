@@ -2872,51 +2872,86 @@ const ago = (iso) => {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
   return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(iso).toLocaleDateString();
 };
+// Split a command line into words, keeping "quoted parts" together.
+const splitCommand = (line) => (String(line).match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^(["'])(.*)\1$/, '$2'));
 async function loadMachinesPanel() {
   const el = $('#hubMachinesList');
   if (!el) return;
   clearTimeout(machinesTimer);
-  const { machines = [] } = await fetch('/api/probes', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
+  const again = () => { machinesTimer = setTimeout(() => { if (!$('#hubModal').hidden && $('.tab-panel[data-panel="machines"]').classList.contains('active')) loadMachinesPanel(); }, 4000); };
+  // Don't redraw under someone typing an MCP command.
+  if (el.contains(document.activeElement) || [...el.querySelectorAll('.machine-mcp-add input')].some((x) => x.value.trim())) { again(); return; }
+  const [{ machines = [] }, { servers = [] }] = await Promise.all([
+    fetch('/api/probes', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+    fetch('/api/mcp', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+  ]);
   el.innerHTML = machines.length ? '' : '<div class="empty">No machines yet.</div>';
   for (const m of machines) {
     const i = m.info || {};
     const c = document.createElement('div');
     c.className = 'hub-card machine-card';
-    const spec = [i.os, i.arch, i.cpus ? `${i.cpus} CPUs` : '', i.memGb ? `${i.memGb} GB` : ''].filter(Boolean).join(' · ');
+    const spec = [i.os, i.arch, i.cpus ? `${i.cpus} CPUs` : '', i.memGb ? `${i.memGb} GB` : '', i.shell].filter(Boolean).join(' · ');
+    const mine = servers.filter((x) => x.transport === 'probe' && x.machine === m.name);
     c.innerHTML = `
       <div class="card-top"><span class="inline-icon-text"><span class="machine-dot${m.online ? ' on' : ''}"></span><span>${escapeHtml(m.name)}</span></span>
         <span class="card-meta">${m.online ? 'online' : `offline · seen ${escapeHtml(ago(m.lastSeen))}`}</span></div>
       ${spec ? `<div class="card-text">${escapeHtml(spec)}</div>` : ''}
       ${(i.gpus || []).length ? `<div class="card-meta">${i.gpus.map((g) => escapeHtml(g)).join('<br>')}</div>` : ''}
-      <div class="btn-group" style="margin-top:8px"><button class="btn sm danger" type="button" data-act="remove">Remove</button></div>`;
+      <div class="machine-mcp">
+        <div class="machine-mcp-head">MCP servers on this machine</div>
+        ${mine.map((x) => `<div class="machine-mcp-row" data-name="${escapeHtml(x.name)}"><span class="machine-dot${x.status === 'connected' ? ' on' : ''}"></span><b>${escapeHtml(x.name)}</b><span class="card-meta">${x.status === 'connected' ? `${(x.tools || []).length} tools` : escapeHtml(x.error || x.status)}</span><code>${escapeHtml([x.command, ...(x.args || [])].join(' '))}</code><button class="btn sm" type="button" data-act="mcp-reconnect">Reconnect</button><button class="btn sm danger" type="button" data-act="mcp-remove">Remove</button></div>`).join('')}
+        <div class="machine-mcp-add"><input type="text" class="mcp-name" placeholder="name, e.g. browser" maxlength="30"><input type="text" class="mcp-cmd" placeholder="command, e.g. npx @playwright/mcp@latest --extension"><button class="btn sm" type="button" data-act="mcp-add">Add</button></div>
+      </div>
+      <div class="btn-group" style="margin-top:8px"><button class="btn sm danger" type="button" data-act="remove">Remove machine</button></div>`;
     c.querySelector('[data-act="remove"]').onclick = async () => {
-      if (!confirm(`Remove ${m.name}? Its probe stops and Pond can no longer run anything there.`)) return;
+      if (!confirm(`Remove ${m.name}? Its probe uninstalls itself and Pond can no longer run anything there.`)) return;
       await fetch('/api/probes/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: m.id }) });
       loadMachinesPanel();
     };
+    c.querySelector('[data-act="mcp-add"]').onclick = async (e) => {
+      const name = c.querySelector('.mcp-name').value.trim();
+      const words = splitCommand(c.querySelector('.mcp-cmd').value.trim());
+      if (!name || !words.length) { showToast('Give the MCP server a name and a command'); return; }
+      e.currentTarget.disabled = true;
+      const r = await fetch('/api/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: `${m.name}-${name}`, transport: 'probe', machine: m.name, command: words[0], args: words.slice(1) }) }).then((x) => x.json()).catch((err) => ({ error: String(err) }));
+      if (r.error) showToast(r.error);
+      c.querySelectorAll('.machine-mcp-add input').forEach((x) => { x.value = ''; });
+      document.activeElement?.blur();
+      loadMachinesPanel();
+    };
+    c.querySelectorAll('.machine-mcp-row').forEach((row) => {
+      row.querySelector('[data-act="mcp-reconnect"]').onclick = async () => { await fetch(`/api/mcp/${row.dataset.name}/reconnect`, { method: 'POST' }); loadMachinesPanel(); };
+      row.querySelector('[data-act="mcp-remove"]').onclick = async () => {
+        if (!confirm(`Remove the MCP server ${row.dataset.name}?`)) return;
+        await fetch(`/api/mcp/${row.dataset.name}`, { method: 'DELETE' });
+        loadMachinesPanel();
+      };
+    });
     el.appendChild(c);
   }
-  // While the panel is open, keep the list fresh (a machine being paired shows up by itself).
-  machinesTimer = setTimeout(() => { if (!$('#hubModal').hidden && $('.tab-panel[data-panel="machines"]').classList.contains('active')) loadMachinesPanel(); }, 4000);
+  again(); // while the panel is open, keep the list fresh (a machine being paired shows up by itself)
 }
 $('#addMachineBtn')?.addEventListener('click', async () => {
   const box = $('#machinePair');
   const d = await fetch('/api/probes/pair-code', { method: 'POST' }).then((r) => r.json()).catch(() => ({}));
   if (!d.code) { showToast('Could not make a pairing code'); return; }
   const here = /^(localhost|127\.|\[::1\])/.test(location.hostname) ? [] : [{ url: location.origin, kind: 'this page' }];
-  const none = !here.length && !(d.addresses || []).length;
+  const none = !here.length && !(d.addresses || []).some((a) => a.kind !== 'this computer');
   const addrs = [...here, ...(d.addresses || [])].filter((a, k, arr) => arr.findIndex((b) => b.url === a.url) === k);
   let pick = addrs[0]?.url || location.origin;
+  let win = /Windows/.test(navigator.userAgent);
   const draw = () => {
-    const line = `curl -fsSL ${pick}/probe/install.sh | sh -s -- ${d.code}`;
+    const line = win ? `irm "${pick}/probe/install.ps1?code=${d.code}" | iex` : `curl -fsSL ${pick}/probe/install.sh | sh -s -- ${d.code}`;
     box.innerHTML = `
       <div class="section-sub">Run this on the machine</div>
+      <div class="btn-group machine-os"><button type="button" class="btn sm${win ? '' : ' primary'}" data-os="unix">Linux / macOS (terminal)</button><button type="button" class="btn sm${win ? ' primary' : ''}" data-os="win">Windows (PowerShell)</button></div>
       <div class="card-meta" style="margin-bottom:8px">The code works once, for ${d.expiresInMin} minutes. The machine must reach Pond at the address below${addrs.length > 1 ? ' — pick one it can reach' : ''}.</div>
       ${none ? `<div class="card-meta" style="margin-bottom:8px">Pond answers only this computer right now. Easiest: put both machines on Tailscale and turn on Pond's Tailscale address (Getting started › Put Pond on your phone) — no firewall rule needed. Or set <code>POND_HOST=0.0.0.0</code> in .env and allow port ${location.port || 8787} in Windows Firewall (needs admin).</div>` : ''}
       ${addrs.length > 1 ? `<div class="btn-group machine-addrs">${addrs.map((a) => `<button type="button" class="btn sm${a.url === pick ? ' primary' : ''}" data-url="${escapeHtml(a.url)}">${escapeHtml(a.url.replace(/^https?:\/\//, ''))} <span class="card-meta">${escapeHtml(a.kind)}</span></button>`).join('')}</div>` : ''}
       <pre class="machine-cmd"><code>${escapeHtml(line)}</code></pre>
       <div class="btn-group"><button type="button" class="btn sm" data-act="copy">Copy</button></div>`;
     box.querySelectorAll('[data-url]').forEach((b) => { b.onclick = () => { pick = b.dataset.url; draw(); }; });
+    box.querySelectorAll('[data-os]').forEach((b) => { b.onclick = () => { win = b.dataset.os === 'win'; draw(); }; });
     box.querySelector('[data-act="copy"]').onclick = (e) => copyText(line, e.currentTarget);
   };
   draw();

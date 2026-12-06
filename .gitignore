@@ -13,3 +13,4 @@ test/asar-search-files.txt
 
 # commit a zip install came from (written by the installer, read by the update check)
 .pond-version
+probe/install-local.log

@@ -1310,3 +1310,11 @@ html[data-look="plate"] .hub-hero { font-family: var(--serif); font-weight: 500;
 .machine-pair { margin-top: 16px; }
 .machine-addrs { margin-bottom: 8px; flex-wrap: wrap; }
 .machine-cmd { margin: 0 0 8px; padding: 10px 12px; background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; overflow-x: auto; font-size: .82rem; white-space: pre-wrap; word-break: break-all; }
+.machine-os { margin-bottom: 8px; flex-wrap: wrap; }
+.machine-mcp { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); display: grid; gap: 6px; }
+.machine-mcp-head { font-size: .72rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+.machine-mcp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: .82rem; }
+.machine-mcp-row code { flex: 1 1 100%; font-size: .74rem; color: var(--muted); overflow-wrap: anywhere; }
+.machine-mcp-add { display: flex; flex-wrap: wrap; gap: 6px; }
+.machine-mcp-add input { flex: 1 1 140px; min-width: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 7px 9px; color: var(--text); font: inherit; font-size: .82rem; }
+.machine-mcp-add input.mcp-cmd { flex: 3 1 260px; }
