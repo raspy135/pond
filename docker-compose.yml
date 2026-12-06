@@ -1,0 +1,43 @@
+# Pond in a container — see docs/container.md.
+#   First time:  docker compose run --rm import     (copies data/ and your skills into the container's volume)
+#   Then:        docker compose up -d --build
+# Settings come from .env, plus these (also in .env):
+#   POND_FILES_DIR      the folder Pond's file tools work in, e.g. C:\Users\you   (mounted at /files)
+#   POND_SHARE_SUBDIR   Pond Share inside it, default "Pond Share"                 (e.g. Documents/Pond Share)
+#   POND_HOST_MACHINE   your computer's name in Agent Hub › Machines, e.g. ryzen   (PowerShell and MCP servers run there)
+#   POND_PUBLIC_URL     the address you open Pond at, e.g. https://pc.tailnet.ts.net
+#   POND_BIND           127.0.0.1 (this computer only, default) or 0.0.0.0 (your network too)
+#   POND_URLS           more addresses other machines' probes can use, e.g. http://192.168.11.10:8787
+services:
+  pond:
+    build: .
+    image: pond
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POND_HOST: 0.0.0.0
+      PORT: "8787"
+      POND_FS_ROOT: /files
+      POND_SHARE_DIR: /files/${POND_SHARE_SUBDIR:-Pond Share}
+      POND_HOST_FS_ROOT: ${POND_FILES_DIR:?set POND_FILES_DIR in .env}
+    ports:
+      - "${POND_BIND:-127.0.0.1}:${PORT:-8787}:8787"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - pond:/pond
+      - ${POND_FILES_DIR:?set POND_FILES_DIR in .env}:/files
+
+  # Copies this folder's data/ and your ~/.agents/skills into the volume. The originals stay as they are.
+  import:
+    image: pond
+    build: .
+    profiles: [import]
+    volumes:
+      - pond:/pond
+      - ./data:/import/data:ro
+      - ${POND_AGENT_SKILLS:-${USERPROFILE:-${HOME}}/.agents/skills}:/import/agent-skills:ro
+    command: ["node", "scripts/container-import.mjs"]
+
+volumes:
+  pond:

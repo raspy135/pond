@@ -1,0 +1,13 @@
+.git
+.env
+data
+node_modules
+.venv
+.playwright-mcp
+*.log
+*.png
+*.yml
+!docker-compose.yml
+.backup-pre-sync-fix
+fishermans-isle
+asar-search-files.txt

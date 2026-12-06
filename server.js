@@ -1,4 +1,5 @@
 // Pond — Advanced, zero-dependency, always-on autonomous personal AI agent server (Muse / Dots / OpenClaw style).
+import { IN_CONTAINER } from './lib/container.js'; // first: in a container, localhost requests go to the host
 import http from 'node:http';
 import { readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -289,7 +290,9 @@ function pondAddresses() {
   const served = phoneUrlCached(CONFIG.port);
   if (served) out.push({ url: served, kind: 'tailscale' });
   const local = { url: `http://127.0.0.1:${CONFIG.port}`, kind: 'this computer' }; // a probe on the PC Pond runs on
-  if (/^(127\.|localhost$|::1$)/.test(CONFIG.host)) return [...out, local];
+  // POND_URLS: more addresses to offer (in a container its own network addresses mean nothing to other machines).
+  for (const u of String(process.env.POND_URLS || '').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter(Boolean)) out.push({ url: u, kind: 'lan' });
+  if (IN_CONTAINER || /^(127\.|localhost$|::1$)/.test(CONFIG.host)) return [...out, local];
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) {
       if (a.family !== 'IPv4' || a.internal || /^169\.254\./.test(a.address)) continue;
