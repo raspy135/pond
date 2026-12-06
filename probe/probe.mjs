@@ -4,18 +4,19 @@
 //   node probe.mjs pair <pond-url> <code> [name]   pair with Pond (code from Agent Hub › Machines)
 //   node probe.mjs run                             connect and work (the probe service runs this)
 //   node probe.mjs supervise                       run, and start again if it stops (Windows logon task)
-// Work is a shell script (bash; PowerShell on Windows) or a message for an MCP server on this machine: Pond sends
+// Work is a shell script (bash; PowerShell on Windows) or Python, in the foreground or as a background job, or a
+// message for an MCP server on this machine: Pond sends
 // the server's command with each message, the probe starts it on first use and passes messages through.
 // Files live in ~/.pond-probe (Windows: %LOCALAPPDATA%\PondProbe): config.json (Pond's address and this machine's
 // token — keep it private) and log.jsonl (every command Pond ran here). Removing the machine in Pond revokes the
 // token; stopping the service cuts Pond off at once.
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync, chmodSync, existsSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync, chmodSync, existsSync, rmSync, openSync, closeSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '0.2.2';
+const VERSION = '0.3.0';
 const WIN = process.platform === 'win32';
 const DIR = process.env.POND_PROBE_DIR || (WIN ? path.join(process.env.LOCALAPPDATA || os.homedir(), 'PondProbe') : path.join(os.homedir(), '.pond-probe'));
 const CONFIG = path.join(DIR, 'config.json');
@@ -73,24 +74,45 @@ function killTree(child) {
   try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
 }
 
-// ---------- shell ----------
-function runShell(cmd) {
+// ---------- shell, Python and background jobs ----------
+const homeCwd = (c) => { const home = os.homedir(); return c ? path.resolve(home, String(c).replace(/^~(?=$|[\\/])/, home)) : home; };
+let pythonBin; // found once: python3, python or py
+function findPython() {
+  if (pythonBin !== undefined) return pythonBin;
+  for (const b of WIN ? ['python', 'py', 'python3'] : ['python3', 'python']) {
+    const r = spawnSync(b, ['-c', 'import sys; print(sys.version_info[0])'], { encoding: 'utf8', windowsHide: true });
+    if (r.status === 0 && String(r.stdout).trim() === '3') return (pythonBin = b);
+  }
+  return (pythonBin = null);
+}
+// The program for a piece of work: a script file in DIR/runs (removed afterwards), and how to run it.
+function program(cmd) {
+  mkdirSync(path.join(DIR, 'runs'), { recursive: true });
+  const base = path.join(DIR, 'runs', String(cmd.id || Date.now()));
+  if (cmd.type === 'python') {
+    const py = findPython();
+    if (!py) return { error: 'Python 3 is not installed on this machine.' };
+    const file = `${base}.py`;
+    writeFileSync(file, String(cmd.code || ''), 'utf8');
+    return { bin: py, args: ['-X', 'utf8', file], file, env: { PYTHONIOENCODING: 'utf-8' } };
+  }
+  if (WIN) {
+    // A .ps1 file (UTF-8 with BOM) so several lines and Japanese text work; output in UTF-8.
+    const file = `${base}.ps1`;
+    writeFileSync(file, `﻿$ProgressPreference='SilentlyContinue'; try { [Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}\n${cmd.command}\n`, 'utf8');
+    return { bin: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], file };
+  }
+  return { bin: 'bash', args: ['-lc', String(cmd.command || '')] };
+}
+
+function runForeground(cmd) {
   return new Promise((resolve) => {
     const started = Date.now();
-    const home = os.homedir();
-    const cwd = cmd.cwd ? path.resolve(home, cmd.cwd.replace(/^~(?=$|[\\/])/, home)) : home;
+    const cwd = homeCwd(cmd.cwd);
     if (!existsSync(cwd)) return resolve({ ok: false, exitCode: -1, stdout: '', stderr: `cwd "${cmd.cwd}" does not exist`, durationMs: 0 });
-    let bin, args, scriptFile = null;
-    if (WIN) {
-      // A .ps1 file (UTF-8 with BOM) so several lines and Japanese text work; output in UTF-8.
-      mkdirSync(path.join(DIR, 'runs'), { recursive: true });
-      scriptFile = path.join(DIR, 'runs', `${cmd.id || Date.now()}.ps1`);
-      writeFileSync(scriptFile, `﻿$ProgressPreference='SilentlyContinue'; try { [Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}\n${cmd.command}\n`, 'utf8');
-      bin = 'powershell.exe'; args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile];
-    } else {
-      bin = 'bash'; args = ['-lc', cmd.command];
-    }
-    const child = spawn(bin, args, { cwd, env: { ...process.env, LANG: process.env.LANG || 'C.UTF-8' }, stdio: ['ignore', 'pipe', 'pipe'], detached: !WIN, windowsHide: true });
+    const prog = program(cmd);
+    if (prog.error) return resolve({ ok: false, exitCode: -1, stdout: '', stderr: prog.error, durationMs: 0 });
+    const child = spawn(prog.bin, prog.args, { cwd, env: { ...process.env, LANG: process.env.LANG || 'C.UTF-8', ...(prog.env || {}) }, stdio: ['ignore', 'pipe', 'pipe'], detached: !WIN, windowsHide: true });
     let out = '', err = '', killed = false, finished = false;
     child.stdout.on('data', (b) => { if (out.length < MAX_OUT) out += b; });
     child.stderr.on('data', (b) => { if (err.length < MAX_OUT) err += b; });
@@ -99,7 +121,7 @@ function runShell(cmd) {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      if (scriptFile) { try { rmSync(scriptFile, { force: true }); } catch { /* left behind */ } }
+      if (prog.file) { try { rmSync(prog.file, { force: true }); } catch { /* left behind */ } }
       resolve({
         ok: !e && code === 0, exitCode: code ?? -1, durationMs: Date.now() - started,
         stdout: out.slice(0, MAX_OUT), stderr: (err + (e ? `\n${e.message}` : '') + (killed ? `\n[pond-probe] stopped after ${cmd.timeoutSec}s` : '')).slice(0, MAX_OUT),
@@ -113,6 +135,39 @@ function runShell(cmd) {
     child.on('exit', (code) => setTimeout(() => done(code), 500));
   });
 }
+
+// Background jobs (dev servers, watchers, long runs): output goes to DIR/jobs/<id>.log; Pond checks or stops them
+// by id. They live as long as this probe does (like Pond's own background jobs).
+const jobs = new Map(); // id -> { child, label, log, startedAt, exitCode, timer }
+const tail = (file, n = 6000) => { try { const t = readFileSync(file, 'utf8'); return t.length > n ? `…${t.slice(-n)}` : t; } catch { return ''; } };
+const jobView = (id, j) => ({ job: id, label: j.label, running: j.exitCode === undefined, exitCode: j.exitCode, startedAt: new Date(j.startedAt).toISOString(), output: tail(j.log) });
+async function startBackground(cmd) {
+  const cwd = homeCwd(cmd.cwd);
+  if (!existsSync(cwd)) return { error: `cwd "${cmd.cwd}" does not exist` };
+  const prog = program(cmd);
+  if (prog.error) return { error: prog.error };
+  mkdirSync(path.join(DIR, 'jobs'), { recursive: true });
+  const id = String(cmd.id);
+  const logFile = path.join(DIR, 'jobs', `${id}.log`);
+  const fd = openSync(logFile, 'a');
+  const child = spawn(prog.bin, prog.args, { cwd, env: { ...process.env, LANG: process.env.LANG || 'C.UTF-8', ...(prog.env || {}) }, stdio: ['ignore', fd, fd], detached: !WIN, windowsHide: true });
+  closeSync(fd);
+  const j = { child, label: String(cmd.command || cmd.code || '').split('\n')[0].slice(0, 120), log: logFile, startedAt: Date.now(), exitCode: undefined };
+  j.timer = setTimeout(() => killTree(child), Math.max(10, Number(cmd.timeoutSec) || 3600) * 1000);
+  child.on('exit', (code) => { j.exitCode = code ?? -1; clearTimeout(j.timer); if (prog.file) { try { rmSync(prog.file, { force: true }); } catch { /* left */ } } });
+  child.on('error', (e) => { j.exitCode = -1; appendFileSync(logFile, `\n${e.message}\n`); });
+  jobs.set(id, j);
+  await sleep(3000); // the first output, like Pond's own background jobs
+  return { ok: true, background: true, pid: child.pid, ...jobView(id, j) };
+}
+function jobRequest(cmd) {
+  if (cmd.job === 'list') return { jobs: [...jobs].map(([id, j]) => ({ ...jobView(id, j), output: undefined })) };
+  const j = jobs.get(String(cmd.job));
+  if (!j) return { error: `No background job "${cmd.job}" on this machine (jobs are forgotten when its probe restarts).` };
+  if (cmd.stop && j.exitCode === undefined) { killTree(j.child); }
+  return jobView(String(cmd.job), j);
+}
+const stopAllJobs = () => { for (const j of jobs.values()) if (j.exitCode === undefined) killTree(j.child); };
 
 // ---------- MCP servers on this machine ----------
 const mcp = new Map(); // server name -> { proc, key, pending: Map(id -> resolve), buf, stderr }
@@ -176,7 +231,7 @@ function mcpMessage(cmd) {
   });
 }
 const stopAllMcp = () => { for (const name of [...mcp.keys()]) stopMcp(name); };
-process.on('exit', stopAllMcp);
+process.on('exit', () => { stopAllMcp(); stopAllJobs(); });
 
 // ---------- removed in Pond: uninstall ----------
 // Deletes the probe's folder (its token, log and any Node it brought) and whatever starts it: the systemd user
@@ -212,11 +267,18 @@ function uninstall() {
 
 // ---------- the loop ----------
 async function handle(cmd) {
-  if (cmd.type === 'shell') {
-    const res = await runShell(cmd);
-    log({ cwd: cmd.cwd || '~', command: cmd.command, exitCode: res.exitCode, ms: res.durationMs });
+  if (cmd.type === 'shell' || cmd.type === 'python') {
+    const what = cmd.type === 'python' ? { python: String(cmd.code || '').slice(0, 2000) } : { command: cmd.command };
+    if (cmd.background) {
+      const res = await startBackground(cmd);
+      log({ cwd: cmd.cwd || '~', ...what, background: res.job || null, error: res.error });
+      return res;
+    }
+    const res = await runForeground(cmd);
+    log({ cwd: cmd.cwd || '~', ...what, exitCode: res.exitCode, ms: res.durationMs });
     return res;
   }
+  if (cmd.type === 'job') return jobRequest(cmd);
   if (cmd.type === 'mcp') return mcpMessage(cmd);
   if (cmd.type === 'mcp_stop') { stopMcp(String(cmd.server || '')); return { ok: true }; }
   return { error: `unknown work type "${cmd.type}"` };

@@ -74,6 +74,30 @@ try {
     const t = await P.runOnProbe({ machine: 'test-box', command: 'sleep 10', timeoutSec: 2 });
     assert.ok(!t.ok && /stopped after 2s/.test(t.stderr), 'timeout stops it');
     assert.ok((await P.runOnProbe({ machine: 'nope', command: 'true' })).error, 'unknown machine');
+    // Python there, and background jobs (start, check, stop)
+    const py = await P.runOnProbe({ machine: 'test-box', code: 'import sys\nprint("py", sys.version_info[0], 6*7)' });
+    if (!/Python 3 is not installed/.test(py.stderr || '')) assert.ok(py.ok && /py 3 42/.test(py.stdout), `python ran: ${JSON.stringify(py)}`);
+    const job = await P.runOnProbe({ machine: 'test-box', command: 'echo first; sleep 30; echo never', background: true });
+    assert.ok(job.job?.startsWith('test-box/') && job.running && /first/.test(job.output), `background job started: ${JSON.stringify(job)}`);
+    const st = await P.probeJob(job.job);
+    assert.ok(st.running, 'job still running');
+    assert.equal((await P.probeJob('test-box/list')).jobs.length, 1, 'listed');
+    const stopped = await P.probeJob(job.job, { stop: true });
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal((await P.probeJob(job.job)).running, false, 'stopped');
+    assert.ok((await P.probeJob('test-box/nope')).error, 'unknown job');
+    // Pond in a container (POND_HOST_MACHINE): run_powershell is offered and runs on the host machine's probe;
+    // run_python with machine runs there too.
+    const { CONFIG } = await import('../lib/config.js');
+    const T = await import('../lib/tools.js');
+    CONFIG.sentinel.enabled = false;
+    CONFIG.hostMachine = 'test-box';
+    assert.ok(T.getAllTools().some((t) => t.function.name === 'run_powershell'), 'run_powershell offered in a container');
+    const viaHost = await T.runTool('run_powershell', { command: 'echo via-host' }, {});
+    assert.ok(viaHost.machine === 'test-box' && /via-host/.test(viaHost.stdout), `run_powershell went to the host probe: ${JSON.stringify(viaHost)}`);
+    const pyThere = await T.runTool('run_python', { code: 'print("there")', machine: 'test-box' }, {});
+    if (!/Python 3 is not installed/.test(pyThere.stderr || '')) assert.ok(pyThere.machine === 'test-box' && /there/.test(pyThere.stdout), 'run_python with machine');
+    CONFIG.hostMachine = '';
     const log = (await readFile(path.join(probeDir, 'log.jsonl'), 'utf8')).trim().split('\n');
     assert.ok(log.length >= 5, 'the probe keeps its own log');
 
