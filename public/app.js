@@ -3285,7 +3285,7 @@ async function loadHubData() {
     c.className = 'hub-card';
     c.innerHTML = `
       <div class="card-top">
-        <span class="inline-icon-text">${icon('plug', 14)}<span>${escapeHtml(s.name)} (${escapeHtml(s.transport)})</span></span>
+        <span class="inline-icon-text">${icon('plug', 14)}<span>${escapeHtml(s.name)} (${escapeHtml(s.transport)}${s.machine && s.transport !== 'probe' ? ` · ${escapeHtml(s.machine)}` : ''})</span></span>
         <span class="pill ${s.status === 'connected' ? 'ok' : 'critical'}">${escapeHtml(s.status)} · ${(s.tools || []).length} tools</span>
       </div>
       <div class="card-meta">${escapeHtml(s.transport === 'http' ? s.url : `${s.command} ${(s.args || []).join(' ')}`)}</div>

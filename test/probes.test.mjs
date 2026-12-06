@@ -128,6 +128,13 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     assert.notEqual(e1.content[0].text.split('pid ')[1], e2.content[0].text.split('pid ')[1], 'new process');
     await M.removeMcpServer('fake');
     assert.ok(!M.getDynamicMcpToolDefs().some((d) => d.function.name === 'mcp_fake_echo'), 'removed');
+    // Pond in a container: an ordinary stdio server runs on the host machine through its probe.
+    CONFIG.hostMachine = 'test-box';
+    const hs = (await M.addMcpServer({ name: 'hostfake', transport: 'stdio', command: process.execPath, args: [fake] })).find((x) => x.name === 'hostfake');
+    assert.ok(hs.status === 'connected' && hs.machine === 'test-box', `stdio server went to the host probe: ${JSON.stringify(hs)}`);
+    assert.match((await M.executeMcpTool('mcp_hostfake_echo', { text: 'host' })).content[0].text, /^host pid/, 'works through the host probe');
+    await M.removeMcpServer('hostfake');
+    CONFIG.hostMachine = '';
 
     // Self-update: a probe of another version takes Pond's and exits 75 for its service to restart it.
     const oldDir = path.join(tmp, 'old');
