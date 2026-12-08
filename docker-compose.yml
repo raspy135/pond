@@ -39,5 +39,15 @@ services:
       - ${POND_AGENT_SKILLS:-${USERPROFILE:-${HOME}}/.agents/skills}:/import/agent-skills:ro
     command: ["node", "scripts/container-import.mjs"]
 
+  # The way back (container-export.bat): copies the volume's data out to data-from-container\. The volume stays.
+  export:
+    image: pond
+    build: .
+    profiles: [export]
+    volumes:
+      - pond:/pond
+      - ./data-from-container:/export
+    command: ["node", "scripts/container-export.mjs"]
+
 volumes:
   pond:

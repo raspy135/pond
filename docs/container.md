@@ -30,8 +30,14 @@ and `~/.agents/skills`); the originals in `data\` stay as they are. Your files a
 3. Stop the Pond that `start.bat` started, then run **`container-start.bat`** (macOS / Linux:
    `docker compose build && docker compose run --rm import && docker compose up -d`).
 
-`container-stop.bat` stops the container; its data stays in the `pond` volume. `start.bat` runs Pond without
-the container again, from `data\` as it was when you moved — what happened in the container stays in the volume.
+`container-stop.bat` stops the container; its data stays in the `pond` volume.
+
+**Back to running on this computer.** On Windows, Pond running directly (`start.bat`) keeps `run_python` and
+`run_powershell` in a sandbox of its own, much like the container: they can use only Pond's own folder
+(`%USERPROFILE%\Pond`), the internet and your local network, plus the model servers Pond is set up with; the rest
+of the computer is reached through its probe. **`container-export.bat`** stops the container, copies its data
+into `data\` (the previous `data\` is kept as `data.before-container\`), makes `%USERPROFILE%\Pond` the file root
+and moves Pond Share there. Then start Pond with `start.bat`.
 
 ## A Pond for each family member (experimental)
 

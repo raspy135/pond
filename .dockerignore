@@ -11,3 +11,5 @@ node_modules
 .backup-pre-sync-fix
 fishermans-isle
 asar-search-files.txt
+data-from-container
+data.before-container

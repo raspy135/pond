@@ -2,7 +2,10 @@
 // settings come from environment variables.
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 if (process.env.POND_CONTAINER_CHILD) {
   const { hostUrl } = await import('../lib/container.js');
@@ -22,8 +25,8 @@ if (process.env.POND_CONTAINER_CHILD) {
   process.exit(0);
 }
 
-const child = spawn(process.execPath, [new URL(import.meta.url).pathname], {
-  env: { ...process.env, POND_CONTAINER_CHILD: '1', POND_IN_CONTAINER: '1', POND_HOST_ALIAS: '127.0.0.2', PORT: '18787', POND_HOST_MACHINE: 'box', POND_LOCAL_PROBE: 'off', OPEN_DOTS_DATA_DIR: '/tmp/pond-container-test' },
+const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { // not URL.pathname: /C:/… on Windows
+  env: { ...process.env, POND_CONTAINER_CHILD: '1', POND_IN_CONTAINER: '1', POND_HOST_ALIAS: '127.0.0.2', PORT: '18787', POND_HOST_MACHINE: 'box', POND_LOCAL_PROBE: 'off', OPEN_DOTS_DATA_DIR: path.join(os.tmpdir(), 'pond-container-test') },
   stdio: 'inherit',
 });
 const code = await new Promise((r) => child.on('exit', r));

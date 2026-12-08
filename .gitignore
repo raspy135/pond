@@ -17,3 +17,13 @@ probe/install-local.log
 
 # family members' Ponds (scripts/family.mjs): their settings
 family/
+
+# Python bytecode (lib/appcontainer_sandbox.py, test/sandbox.test.py)
+__pycache__/
+
+# container-export.bat
+data-from-container/
+data.before-container/
+
+# hand-off notes between AI sessions
+HANDOFF-*.md

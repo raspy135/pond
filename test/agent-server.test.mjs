@@ -292,7 +292,7 @@ const mockLlm = http.createServer((req, res) => {
 
 await new Promise((r) => mockLlm.listen(0, '127.0.0.1', r));
 const mockPort = mockLlm.address().port;
-const testPort = 18789;
+const testPort = Number(process.env.POND_TEST_PORT) || 18789; // POND_TEST_PORT: when another program has 18789
 const tempDataDir = await mkdtemp(path.join(os.tmpdir(), 'pond-test-data-'));
 
 const child = spawn(process.execPath, ['server.js'], {
