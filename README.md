@@ -240,6 +240,10 @@ with Sentinel approvals, like any other machine.
 - `POND_SANDBOX=off` runs them as your user instead, as before.
 - The first run gives the sandbox access to the file root, which takes a moment for a big folder. Pond refuses a
   file root that is your whole home folder or a drive.
+- **Updating from a version without the sandbox:** if your file root was the default (Documents), it becomes
+  `%USERPROFILE%\Pond` and Pond Share moves there with its pages and files — your other documents stay where they
+  are, and Pond no longer reads them. A file root you chose yourself stays, and is what the sandbox can use. Pond
+  says so once in the chat. Change the folder in Agent Hub → Sentinel.
 
 ## Configure
 

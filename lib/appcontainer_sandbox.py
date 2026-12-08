@@ -254,7 +254,7 @@ class AppContainerSandbox:
             if why:
                 raise ValueError(
                     f"Pond's file root is {self.root}, which the sandbox can't be given: {why}. Set a folder of "
-                    "Pond's own as the file root (Agent Hub › Settings, e.g. "
+                    "Pond's own as the file root (Agent Hub › Sentinel, e.g. "
                     f"{os.path.join(os.environ.get('USERPROFILE', '~'), 'Pond')}); reach other folders through "
                     "this computer's probe (run_on_machine).")
         # drop folders inside another one (a run folder inside the file root, …)

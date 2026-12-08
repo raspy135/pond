@@ -97,6 +97,7 @@ import { listSkills, getSkill, deleteSkill } from './lib/skills.js';
 import { installSkill } from './lib/skill-install.js';
 import { readHtml } from './lib/htmlcache.js';
 import { serveShare, ensureShareDir, preparePage, isEmbed } from './lib/share.js';
+import { sandboxUpgrade, announceSandboxUpgrade } from './lib/sandbox-upgrade.js';
 import { startTurn, pushTurnEvent, endTurn, getRunningTurn, attachTurn, getRunningSessionIds, abortTurn, queueInjection } from './lib/turns.js';
 import { onSubagentReports, formatReports, stopSubagent } from './lib/subagents.js';
 import { registerGoalStarter, runGoalCommand, restoreGoals, getGoal } from './lib/goals.js';
@@ -1605,6 +1606,8 @@ await ensureData();
 const newPassword = await ensureAuth();
 if (newPassword) console.log(passwordBanner(newPassword, { port: CONFIG.port, lang: CONFIG.language }));
 await loadRuntimeSettings();
+// Windows, first start after the update that brought the sandbox: the file root and Pond Share (lib/sandbox-upgrade.js).
+await sandboxUpgrade().catch((err) => console.error('[sandbox] upgrade step failed:', err?.message || err));
 await ensureLlmConfig();
 await migrateLegacyConversation();
 // A misbehaving plugin (or library) must never crash the server with an unhandled rejection.
@@ -1644,6 +1647,7 @@ server.listen(CONFIG.port, CONFIG.host, () => {
   console.log(`    File root: ${CONFIG.fsRoot}`);
   console.log(`    Pond Share: ${CONFIG.shareDir}  →  /share/\n`);
   ensureShareDir();
+  announceSandboxUpgrade().catch((err) => console.error('[sandbox] upgrade notice failed:', err?.message || err));
   // start.bat / start.sh: open the app now that it's actually listening, on the configured port.
   if (process.argv.includes('--open')) openBrowser(`http://localhost:${CONFIG.port}`);
 });
