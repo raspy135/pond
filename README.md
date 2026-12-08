@@ -227,22 +227,19 @@ The probe calls Pond (it needs to reach Pond's address — Tailscale is easiest,
 network); nothing on the other machine listens for connections. It runs as that machine's user, every command goes
 through Sentinel, it updates itself when Pond does, and **Remove** in Agent Hub uninstalls it.
 
-## Run it in Docker (optional)
+## The sandbox (Windows)
 
-Pond normally runs as a plain program, and that stays the simplest way. Docker is for when you want Pond kept apart
-from your computer — or one Pond per family member on the same PC. Everything keeps working: your computer is reached
-through its probe, like any other machine (PowerShell, Blender, the browser, devices on your network), and a model
-server on `localhost` still means your computer.
+On Windows, `run_python` and `run_powershell` run in a sandbox of Windows' own (an AppContainer — nothing to
+install): they can read and write only Pond's own folder (`%USERPROFILE%\Pond`, the file root), and reach the
+internet and your local network. The rest of your files, Pond's `.env` and `data\`, and other programs on this
+computer are out of reach — except the model servers Pond is set up with, so a script can still call your local
+model at `http://127.0.0.1:<port>`. Anything else on this computer goes through its probe (Agent Hub → Machines),
+with Sentinel approvals, like any other machine.
 
-**Move your Pond into a container** (Windows, with [Docker Desktop](https://www.docker.com/products/docker-desktop/)):
-pair this computer in Agent Hub → Machines, add a few lines to `.env`, stop Pond, run **`container-start.bat`**.
-Your data is copied into the container; the original `data\` stays as it was. Back: `container-stop.bat`, then
-`start.bat`. Details: [docs/container.md](docs/container.md).
-
-**A Pond for each family member** (experimental) — run **`family-add.bat`** and type a name. It starts their own Pond next to
-yours — their own login, chats, email, files and Pond Share — gives it an HTTPS address on your tailnet and prints
-the password. Their Pond can't touch your computer or your data; to let it use their own Mac, they add it under
-Machines. `family-list.bat` shows them, `family-remove.bat` stops one (its data is kept).
+- `POND_SANDBOX_FORWARD=8080,11434` in `.env` lets scripts reach more local servers.
+- `POND_SANDBOX=off` runs them as your user instead, as before.
+- The first run gives the sandbox access to the file root, which takes a moment for a big folder. Pond refuses a
+  file root that is your whole home folder or a drive.
 
 ## Configure
 
@@ -321,13 +318,13 @@ several endpoints, context length, reasoning effort, and `"inputTypes": ["text",
   plugins you trust; use MCP servers (separate processes) for untrusted tools.
 - Pond listens on `127.0.0.1` by default — reachable from this computer and, through `tailscale serve`, your own
   devices. `POND_HOST=0.0.0.0` opens it to your local network; the login still applies.
-- Sentinel is an approval gate, not a sandbox: approved Python / shell runs with your user's permissions.
+- Sentinel is an approval gate, not a sandbox: outside Windows' sandbox, approved Python / shell runs with your
+  user's permissions.
 - Keep Pond private (localhost or Tailscale) anyway: the login protects your data, but Pond can run code.
 - **Probes** pair with a one-time code (or, on the computer Pond runs on, a local-only request) and get their own
   token; removing one revokes it. A probe runs only what Pond sends it, as that machine's user.
-- **In Docker**, Pond's Python, shell and file tools stay inside its container; your computer is reached only
-  through its probe, with Sentinel approvals. Family members' Ponds are separate containers with no probe on your
-  computer (`POND_LOCAL_PROBE=off`), so they can't reach your files or your Pond's data.
+- **On Windows**, Pond's Python and PowerShell run in its sandbox (see above): only Pond's folder, the internet and
+  your network; your computer is reached through its probe, with Sentinel approvals.
 
 ## Architecture
 
@@ -347,6 +344,7 @@ lib/
   skills.js          built-in, user and shared (~/.agents/skills) skills
   skill-install.js   install skills from GitHub (npx skills add sources)
   probes.js          other machines: pairing, long-poll work queue, shell / Python / jobs / MCP there
+  sandbox.js         Windows sandbox for Python / PowerShell (appcontainer_sandbox.py, sandbox_forward.py)
   container.js       running in Docker: localhost means the host
   plugins.js         plugin runtime (API v1)
   htmlcache.js       auto-saved HTML / 3D from chat
@@ -356,8 +354,7 @@ skills/              built-in skills (e.g. dashboard)
 plugins/             plugins (e.g. toks)
 probe/               the probe (one file, no dependencies) and its installers
 scripts/setup.mjs    first-run setup
-scripts/family.mjs   family members' Ponds (family-add.bat …)
-install.sh · install.ps1 · Dockerfile · docker-compose.yml
+install.sh · install.ps1
 ```
 
 All data is plain JSON under `data/` (git-ignored).
