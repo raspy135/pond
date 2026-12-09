@@ -44,6 +44,7 @@ import {
   loadRuntimeSettings,
   saveRuntimeSettings,
   getPublicSettings,
+  tr,
 } from './lib/config.js';
 import {
   sseClients,
@@ -120,6 +121,35 @@ registerSettingsReloadHook(() => startProactiveLoops());
 // Active streaming chat AbortControllers keyed by requestId (for explicit Stop button)
 const activeChatControllers = new Map();
 
+// A reply that failed part-way (the model server stopped answering, or reported an error): keep the steps it did
+// finish and say in the chat why it stopped. Without this the chat shows the question with nothing after it — the
+// error is only on the screen that was watching — and the work so far is gone.
+function finishedSteps(entries) {
+  const out = [...(entries || [])];
+  // A step whose tool calls did not all get their results cannot be sent to the model again: leave it out.
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (out[i].role !== 'assistant') continue;
+    if (out[i].tool_calls?.length && out.slice(i + 1).filter((e) => e.role === 'tool').length < out[i].tool_calls.length) out.length = i;
+    break;
+  }
+  return out;
+}
+async function saveFailedTurn(sessionId, userTs, { recorded, measuredUsage, compaction, err, clientId = null }) {
+  if (!sessionId) return;
+  if (compaction && userTs) await applyTurnCompaction(sessionId, userTs, compaction);
+  const steps = finishedSteps(recorded);
+  for (const entry of steps) await appendToSession(sessionId, entry);
+  if (measuredUsage && steps.length) await setSessionUsage(sessionId, measuredUsage);
+  const reason = String(err?.message || err).slice(0, 600);
+  const text = tr(
+    `⚠️ The reply stopped here: ${reason}\n\n${steps.length ? 'The steps before this are saved. ' : ''}Send "continue" to carry on, or pick another model for this chat.`,
+    `⚠️ 返信がここで止まりました：${reason}\n\n${steps.length ? 'ここまでの作業は保存されています。' : ''}「続けて」と送ると再開します。このチャットのモデルを切り替えることもできます。`,
+  );
+  await appendToSession(sessionId, { role: 'assistant', content: text });
+  broadcast({ type: 'message', sessionId, role: 'assistant', content: text, ...(clientId ? { clientId } : {}) });
+  await logActivity({ kind: 'system', level: 'error', title: 'A reply stopped early', detail: reason.slice(0, 300) }).catch(() => {});
+}
+
 // A reply Pond starts by itself in a chat (no one typed): e.g. its sub-agents finished and their reports came back.
 // Runs like a normal reply — any open view of the chat attaches to it — and is saved to the chat.
 async function runBackgroundChatTurn(sessionId, text, extra = null) {
@@ -159,6 +189,7 @@ async function runBackgroundChatTurn(sessionId, text, extra = null) {
     if (reply.trim()) broadcast({ type: 'message', sessionId, role: 'assistant', content: reply.trim() });
   } catch (err) {
     pushTurnEvent(turn, { type: 'error', message: String(err?.message || err) });
+    if (!ctrl.signal.aborted) await saveFailedTurn(sessionId, userTs, { recorded, measuredUsage, compaction, err }).catch((e) => console.error('could not save the failed reply:', e?.message || e));
   } finally {
     activeChatControllers.delete(requestId);
     if (ctrl.signal.aborted && userTs) { await markTurnCancelled(sessionId, userTs).catch(() => {}); broadcast({ type: 'sessions_updated', sessionId }); }
@@ -1577,6 +1608,7 @@ const server = http.createServer(async (req, res) => {
       } catch (err) {
         pushTurnEvent(turn, { type: 'error', message: String(err?.message || err) });
         send({ type: 'error', message: String(err?.message || err) });
+        if (!chatAbort.signal.aborted) await saveFailedTurn(sessionId, userTs, { recorded: recordedEntries, measuredUsage, compaction: turnCompaction, err, clientId }).catch((e) => console.error('could not save the failed reply:', e?.message || e));
       } finally {
         clearInterval(streamKeepalive);
         activeChatControllers.delete(requestId);

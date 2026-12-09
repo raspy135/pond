@@ -211,6 +211,12 @@ const mockLlm = http.createServer((req, res) => {
       return res.end(respBody);
     }
 
+    // "broken model test": after its tool call comes back, the model server refuses the request.
+    if (/broken model test/i.test(JSON.stringify(msgs)) && msgs.at(-1)?.role === 'tool') {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: { message: 'mock: request refused' } }));
+    }
+
     // Streaming chat with Sentinel tool test
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
@@ -261,6 +267,9 @@ const mockLlm = http.createServer((req, res) => {
           },
         ],
       });
+      chunk({}, 'tool_calls');
+    } else if (!hasToolResult && /broken model test/i.test(lastUser)) {
+      chunk({ tool_calls: [{ index: 0, id: 'call_broken_1', type: 'function', function: { name: 'list_tasks', arguments: '{}' } }] });
       chunk({}, 'tool_calls');
     } else if (!hasToolResult && /calc prefix test/i.test(lastUser)) {
       chunk({ reasoning_content: 'Let me calculate 6 * 7 using calculate.' });
@@ -546,6 +555,22 @@ try {
   assert.equal(t2r1.messages[3].role, 'tool', 'Tool result replayed in Turn 2');
   assert.equal(t2r1.messages[4].reasoning_content, 'The tool gave 42.', 'Final turn reasoning replayed in Turn 2');
   console.log('   ✓ 100% byte-identical reasoning + tool-call KV prefix replay verified!');
+
+  // A reply that fails part-way: the steps it finished and the reason are saved in the chat, not only shown live
+  await fetch(`${base}/api/sessions`, { method: 'POST' });
+  const brokenSse = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'Please run broken model test' }] }),
+  }).then((r) => r.text());
+  assert.ok(/"type":"error","message":"LLM request failed \(400\)/.test(brokenSse), 'the error reaches the open view');
+  const brokenChat = await fetch(`${base}/api/conversation`).then((r) => r.json());
+  const afterUser = brokenChat.messages.slice(brokenChat.messages.findLastIndex((m) => m.role === 'user') + 1);
+  assert.deepEqual(afterUser.map((m) => m.role), ['assistant', 'tool', 'assistant'], 'tool step kept, then the note');
+  assert.equal(afterUser[0].tool_calls[0].function.name, 'list_tasks');
+  assert.match(afterUser[2].content, /The reply stopped here: LLM request failed \(400\).*mock: request refused/s);
+  assert.match(afterUser[2].content, /The steps before this are saved/);
+  console.log('   ✓ A reply that fails part-way keeps its finished steps and says why in the chat');
 
   // Compaction during a long chain of tool calls (context 768k from the settings test above)
   await fetch(`${base}/api/sessions`, { method: 'POST' });
