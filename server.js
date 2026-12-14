@@ -80,7 +80,7 @@ import {
   getAllMcpStatuses,
   shutdownMcpServers,
 } from './lib/mcp.js';
-import { listArtifacts, getArtifact, deleteArtifact, registerSettingsReloadHook } from './lib/tools.js';
+import { listArtifacts, getArtifact, deleteArtifact, listPinnedArtifacts, pinArtifact, registerSettingsReloadHook } from './lib/tools.js';
 import { playwrightEntry, EXTENSION_TOKEN_ENV } from './lib/browser-setup.js';
 import { handleAppRoute } from './lib/apps.js';
 import { synthesizeGoogle, listGoogleVoices, googleTtsConfigured } from './lib/tts.js';
@@ -545,7 +545,7 @@ const server = http.createServer(async (req, res) => {
 
     // Main UI State snapshot
     if (req.method === 'GET' && pathname === '/api/state') {
-      const [llm, activeSessWrap, memory, notes, reminders, events, tasks, jobs, watches, emailStore, ms365, pendingApprovals, unreadNotifications, artifacts] =
+      const [llm, activeSessWrap, memory, notes, reminders, events, tasks, jobs, watches, emailStore, ms365, pendingApprovals, unreadNotifications, artifacts, pinnedArtifacts] =
         await Promise.all([
           resolveProfile(),
           chatFor(url.searchParams.get('session')).then((session) => ({ session })),
@@ -561,6 +561,7 @@ const server = http.createServer(async (req, res) => {
           listPendingApprovals(),
           getUnreadCount(),
           listArtifacts(),
+          listPinnedArtifacts(),
         ]);
 
       const activeEmails = (emailStore.items || []).filter((e) => !e.dismissed);
@@ -607,6 +608,7 @@ const server = http.createServer(async (req, res) => {
         pendingApprovals,
         unreadNotifications,
         artifactsCount: artifacts.length,
+        pinnedArtifacts,
       });
     }
 
@@ -1108,9 +1110,21 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/artifacts') {
       return sendJson(res, 200, { artifacts: await listArtifacts() });
     }
+    if (req.method === 'GET' && pathname === '/api/artifacts/pins') {
+      return sendJson(res, 200, { pinned: await listPinnedArtifacts() });
+    }
+    if (req.method === 'POST' && pathname === '/api/artifacts/pin') {
+      const body = await readJsonBody(req);
+      const r = await pinArtifact({ url: body.url, title: body.title, pinned: body.pinned });
+      if (!r.ok) return sendJson(res, 400, r);
+      broadcast({ type: 'artifacts_updated' });
+      return sendJson(res, 200, r);
+    }
     const artifactApiMatch = pathname.match(/^\/api\/artifacts\/([A-Za-z0-9_-]+)$/);
     if (req.method === 'DELETE' && artifactApiMatch) {
-      return sendJson(res, 200, await deleteArtifact(artifactApiMatch[1]));
+      const r = await deleteArtifact(artifactApiMatch[1]);
+      if (r.ok) broadcast({ type: 'artifacts_updated' });
+      return sendJson(res, 200, r);
     }
     // Pond Share: files the AI made, reachable from every device
     if (req.method === 'GET' && (pathname === '/share' || pathname.startsWith('/share/'))) {

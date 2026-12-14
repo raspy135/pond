@@ -748,6 +748,73 @@ try {
     console.log('   ✓ /goal loop (judge, continuation turns, criteria, gates, blocked) OK');
   }
 
+  // Pinned artifacts API & sidebar placement
+  {
+    const bad = await fetch(`${base}/api/artifacts/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com/bad' }),
+    });
+    assert.equal(bad.status, 400, 'Rejects non-artifact URLs');
+
+    const badShare = await fetch(`${base}/api/artifacts/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: '/share/../secret.html' }),
+    });
+    assert.equal(badShare.status, 400, 'Rejects path traversal in /share/ pin');
+
+    const pinHtml = await fetch(`${base}/api/artifacts/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: '/html/h1234abcd', title: 'Budget Planner', pinned: true }),
+    }).then((r) => r.json());
+    assert.equal(pinHtml.ok, true);
+    assert.equal(pinHtml.pinned, true);
+    assert.equal(pinHtml.item.url, '/html/h1234abcd');
+    assert.equal(pinHtml.item.title, 'Budget Planner');
+
+    const pinShare = await fetch(`${base}/api/artifacts/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: '/share/weekly.html', title: 'Weekly Dashboard', pinned: true }),
+    }).then((r) => r.json());
+    assert.equal(pinShare.ok, true);
+    assert.equal(pinShare.item.url, '/share/weekly.html');
+    assert.ok(pinShare.item.openUrl.startsWith('/apps/s-'), 'Share HTML opens via /apps/s-.../');
+
+    const stateRes = await fetch(`${base}/api/state`).then((r) => r.json());
+    assert.equal(stateRes.pinnedArtifacts.length, 2, 'State includes pinned artifacts');
+    assert.equal(stateRes.pinnedArtifacts[0].url, '/share/weekly.html');
+    assert.equal(stateRes.pinnedArtifacts[1].url, '/html/h1234abcd');
+
+    const unpinRes = await fetch(`${base}/api/artifacts/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: '/html/h1234abcd', pinned: false }),
+    }).then((r) => r.json());
+    assert.equal(unpinRes.ok, true);
+    assert.equal(unpinRes.pinned, false);
+    assert.equal(unpinRes.items.length, 1);
+
+    // Unpin remaining share item via toggle
+    const toggleOff = await fetch(`${base}/api/artifacts/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: pinShare.item.openUrl }),
+    }).then((r) => r.json());
+    assert.equal(toggleOff.ok, true);
+    assert.equal(toggleOff.pinned, false, 'Normalizing /apps/s-.../ matches canonical /share/ pin');
+    assert.equal(toggleOff.items.length, 0);
+
+    const htmlPage = await fetch(`${base}/`).then((r) => r.text());
+    const idxTasks = htmlPage.indexOf('id="taskList"');
+    const idxPinned = htmlPage.indexOf('id="pinnedArtifactList"');
+    const idxJobs = htmlPage.indexOf('id="sideJobList"');
+    assert.ok(idxTasks > 0 && idxPinned > idxTasks && idxJobs > idxPinned, 'Pinned Artifacts section sits between Things To Do and Routines');
+    console.log('   ✓ Pinned artifacts API & sidebar placement OK');
+  }
+
   // Test Static UI assets served cleanly
   for (const asset of ['/', '/app.js', '/sw.js', '/styles.css', '/markdown.js']) {
     const r = await fetch(`${base}${asset}`);

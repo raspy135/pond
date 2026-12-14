@@ -668,7 +668,93 @@ const markClamped = (list) => requestAnimationFrame(() => {
 });
 for (const list of document.querySelectorAll('.item-list')) new MutationObserver(() => markClamped(list)).observe(list, { childList: true });
 
-// ---------- 3D viewport buttons (expand / show code) ----------
+// ---------- Artifact actions (pin / copy link / 3D expand / show code) ----------
+let pinnedArtifacts = [];
+const pinnedArtifactUrls = new Set();
+window.pondPinnedUrls = pinnedArtifactUrls;
+
+function syncArtifactPinButtons() {
+  for (const b of document.querySelectorAll('.artifact-pin[data-url]')) {
+    const on = pinnedArtifactUrls.has(b.dataset.url);
+    b.classList.toggle('on', on);
+    const label = on ? 'Unpin from sidebar' : 'Pin to sidebar';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  for (const b of document.querySelectorAll('#hubArtifactsList [data-act="pin"][data-url]')) {
+    const on = pinnedArtifactUrls.has(b.dataset.url);
+    b.classList.toggle('on', on);
+    b.title = on ? 'Unpin from sidebar' : 'Pin to sidebar';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const lbl = b.querySelector('span');
+    if (lbl) lbl.textContent = on ? 'Pinned' : 'Pin';
+  }
+}
+
+function renderPinnedArtifacts(list = []) {
+  pinnedArtifacts = Array.isArray(list) ? list : [];
+  pinnedArtifactUrls.clear();
+  for (const a of pinnedArtifacts) if (a?.url) pinnedArtifactUrls.add(a.url);
+  const el = $('#pinnedArtifactList');
+  const countEl = $('#pinnedArtifactCount');
+  if (countEl) countEl.textContent = pinnedArtifacts.length || '';
+  if (el) {
+    if (!pinnedArtifacts.length) {
+      el.innerHTML = '<div class="empty">No pinned artifacts</div>';
+    } else {
+      el.innerHTML = '';
+      for (const a of pinnedArtifacts) {
+        const div = document.createElement('div');
+        div.className = 'item pinned-artifact-item';
+        const openHref = a.openUrl || a.url;
+        const kindLabel = a.kind === 'threejs' ? '3D' : a.kind === 'share' ? 'Share' : String(a.type || 'HTML').toUpperCase();
+        const link = document.createElement('a');
+        link.className = 'pinned-artifact-link';
+        link.href = openHref;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.title = a.title || a.url;
+        link.innerHTML = `<div>${escapeHtml(a.title || a.url)}</div><div class="sub">${escapeHtml(kindLabel)}</div>`;
+        link.addEventListener('click', () => document.body.classList.remove('sidebar-open'));
+        const unpin = document.createElement('button');
+        unpin.type = 'button';
+        unpin.className = 'unpin-btn';
+        unpin.innerHTML = icon('pin', 13);
+        unpin.title = 'Unpin from sidebar';
+        unpin.setAttribute('aria-label', 'Unpin from sidebar');
+        unpin.onclick = () => toggleArtifactPin(a.url, a.title || '', false);
+        div.append(link, unpin);
+        el.appendChild(div);
+      }
+    }
+  }
+  syncArtifactPinButtons();
+}
+
+async function toggleArtifactPin(url, title = '', explicitPinned) {
+  const canon = String(url || '').split(/[?#]/)[0];
+  if (!canon) return;
+  const target = explicitPinned !== undefined ? Boolean(explicitPinned) : !pinnedArtifactUrls.has(canon);
+  if (target) pinnedArtifactUrls.add(canon);
+  else pinnedArtifactUrls.delete(canon);
+  syncArtifactPinButtons();
+  try {
+    const res = await fetch('/api/artifacts/pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: canon, title, pinned: target }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not update pin');
+    renderPinnedArtifacts(data.items || []);
+    showToast(data.pinned ? 'Pinned to sidebar' : 'Unpinned from sidebar');
+  } catch (err) {
+    refreshState();
+    showToast(err?.message || 'Could not update pin');
+  }
+}
+
 document.addEventListener('click', (e) => {
   const btn = e.target.closest?.('.artifact-btn');
   if (!btn) return;
@@ -679,6 +765,10 @@ document.addEventListener('click', (e) => {
     e.preventDefault();
     const url = new URL(btn.dataset.url, location.href).href;
     copyText(url).then((ok) => { if (ok) showToast(`Link copied: ${url}`); else window.prompt('Copy this link:', url); });
+  }
+  if (btn.dataset.act === 'pin') {
+    e.preventDefault();
+    toggleArtifactPin(btn.dataset.url, btn.dataset.title || '');
   }
 });
 
@@ -1911,6 +2001,9 @@ async function refreshState() {
         taskList.appendChild(div);
       }
     }
+
+    // Pinned Artifacts
+    renderPinnedArtifacts(s.pinnedArtifacts || []);
 
     // Routines / Scheduled Jobs
     runningJobsInfo = Array.isArray(s.runningJobsInfo) ? s.runningJobsInfo : [];
@@ -3326,18 +3419,22 @@ async function loadHubData() {
   const arts = artifactsRes.artifacts || [];
   artEl.innerHTML = arts.length ? '' : '<div class="empty">No saved artifacts yet. Ask Pond to build a trip itinerary, weekly planner, or tracker!</div>';
   for (const a of arts) {
+    const isPinned = pinnedArtifactUrls.has(a.url);
     const c = document.createElement('div');
     c.className = 'hub-card';
     c.innerHTML = `
       <div class="card-top"><span class="inline-icon-text">${icon('layout', 14)}<span>${escapeHtml(a.title)}</span></span><span class="pill">${escapeHtml(a.type)}</span></div>
       <div class="btn-group">
         <a class="btn primary sm" href="${escapeHtml((a.type === 'html' && window.pondAppUrl?.(a.url)) || a.url)}" target="_blank" rel="noopener" title="Opens in your browser — install it from there to get it as an app">Open</a>
+        <button class="btn sm hub-pin-btn${isPinned ? ' on' : ''}" data-act="pin" data-url="${escapeHtml(a.url)}" title="${isPinned ? 'Unpin from sidebar' : 'Pin to sidebar'}" aria-pressed="${isPinned ? 'true' : 'false'}">${icon('pin', 13)}<span>${isPinned ? 'Pinned' : 'Pin'}</span></button>
         <button class="btn danger sm" data-act="del">Delete</button>
       </div>
     `;
+    c.querySelector('[data-act="pin"]').onclick = () => toggleArtifactPin(a.url, a.title);
     c.querySelector('[data-act="del"]').onclick = async () => {
       await fetch(`/api/artifacts/${a.id}`, { method: 'DELETE' });
       loadHubData();
+      refreshState();
     };
     artEl.appendChild(c);
   }
@@ -4454,6 +4551,7 @@ function connectEvents() {
     }
     if (payload.type === 'plugins_updated') { if (!$('#hubModal').hidden) loadPluginsPanel(); fetch('/api/plugins/ui').then((r) => r.json()).then((u) => renderPluginStatus(u.status)).catch(() => {}); return; }
     if (payload.type === 'skills_updated') { refreshSkillCache(); if (!$('#hubModal').hidden) loadSkillsPanel(); return; }
+    if (payload.type === 'artifacts_updated') { refreshState(); if (!$('#hubModal').hidden) loadHubData(); return; }
     if (payload.type === 'session_switched') return; // windows choose their own chat
     if (payload.type === 'chat_llm') { if (payload.sessionId === currentSessionId) refreshState(); return; }
 

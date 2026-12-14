@@ -106,6 +106,24 @@ ${user}
     return null;
   };
   if (typeof window !== 'undefined') window.pondAppUrl = appUrl;
+  function htmlTitle(code) {
+    const strip = (s) => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    const t = code.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+      || code.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]
+      || code.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i)?.[1];
+    return (t && strip(t).slice(0, 100)) || 'Untitled HTML';
+  }
+  function threeTitle(code) {
+    const c = code.match(/^\s*\/\/\s*(?:title:\s*)?(?!height:)(.+)$/m)?.[1];
+    return (c && c.trim().slice(0, 100)) || '3D scene';
+  }
+  const pinArtifactBtn = (url, title = '') => {
+    const canon = String(url || '').split(/[?#]/)[0];
+    const pinned = typeof window !== 'undefined' && Boolean(window.pondPinnedUrls?.has(canon));
+    const svg = typeof window !== 'undefined' && window.flatIcon ? window.flatIcon('pin', 12) : 'Pin';
+    const label = pinned ? 'Unpin from sidebar' : 'Pin to sidebar';
+    return `<button type="button" class="artifact-btn artifact-pin${pinned ? ' on' : ''}" data-act="pin" data-url="${esc(canon)}" data-title="${esc(title)}" title="${label}" aria-label="${label}" aria-pressed="${pinned ? 'true' : 'false'}">${svg}</button>`;
+  };
   const copyLinkBtn = (url) => `<button type="button" class="artifact-btn" data-act="copy-link" data-url="${esc(url)}" title="Copy this page's link">Copy link</button>`;
   const esc = (s) =>
     String(s)
@@ -255,7 +273,7 @@ ${user}
     const ext = (/\.([a-z0-9]+)$/i.exec(url.split('?')[0]) || [])[1]?.toLowerCase() || '';
     const u = esc(url);
     const app = appUrl(url);
-    const open = `${copyLinkBtn(app || url)}<a class="artifact-btn" href="${esc(app || url)}" target="_blank" rel="noopener" title="${app ? 'Open in your browser — install it from there to get it as an app' : 'Open full page'}">Open ↗</a>`;
+    const open = `${pinArtifactBtn(url, title)}${copyLinkBtn(app || url)}<a class="artifact-btn" href="${esc(app || url)}" target="_blank" rel="noopener" title="${app ? 'Open in your browser — install it from there to get it as an app' : 'Open full page'}">Open ↗</a>`;
     if (/^(png|jpe?g|gif|webp|svg|avif)$/.test(ext)) {
       return `<figure class="embed-img"><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="${esc(title)}" loading="lazy"></a>${mm[1] ? `<figcaption>${esc(title)}</figcaption>` : ''}</figure>`;
     }
@@ -420,14 +438,15 @@ ${user}
         if (streaming && /^(threejs|three|html)$/.test(lang)) {
           out.push(`<pre class="streaming-artifact"><code class="lang-${esc(lang)}">${esc(code)}</code></pre>`);
         } else if (lang === 'threejs' || lang === 'three') {
+          const hid = htmlId(code);
           const hm = code.match(/^\s*\/\/\s*height:\s*(\d{2,4})/);
           const h = Math.max(200, Math.min(900, hm ? Number(hm[1]) : 380));
-          out.push(`<div class="artifact artifact-3d"><div class="artifact-bar"><span>3D · three.js · <span class="artifact-id">${htmlId(code)}</span></span><span class="artifact-actions">${copyLinkBtn(`/html/${htmlId(code)}`)}<a class="artifact-btn" href="/html/${htmlId(code)}" target="_blank" rel="noopener" title="Open full page">Open ↗</a><button type="button" class="artifact-btn" data-act="expand" title="Expand">⤢</button><button type="button" class="artifact-btn" data-act="code" title="Show code">&lt;/&gt;</button></span></div><iframe sandbox="allow-scripts" loading="lazy" style="height:${h}px" srcdoc="${esc(threeSrcdoc(code))}"></iframe><pre class="artifact-code" hidden><code class="lang-js">${esc(code)}</code></pre></div>`);
+          out.push(`<div class="artifact artifact-3d"><div class="artifact-bar"><span>3D · three.js · <span class="artifact-id">${hid}</span></span><span class="artifact-actions">${pinArtifactBtn(`/html/${hid}`, threeTitle(code))}${copyLinkBtn(`/html/${hid}`)}<a class="artifact-btn" href="/html/${hid}" target="_blank" rel="noopener" title="Open full page">Open ↗</a><button type="button" class="artifact-btn" data-act="expand" title="Expand">⤢</button><button type="button" class="artifact-btn" data-act="code" title="Show code">&lt;/&gt;</button></span></div><iframe sandbox="allow-scripts" loading="lazy" style="height:${h}px" srcdoc="${esc(threeSrcdoc(code))}"></iframe><pre class="artifact-code" hidden><code class="lang-js">${esc(code)}</code></pre></div>`);
         } else if (lang === 'html') {
           const hid = htmlId(code);
           const hm = code.match(/^\s*<!--\s*height:\s*(\d{2,4})\s*-->/i);
           const hstyle = hm ? ` style="height:${Math.max(200, Math.min(1400, Number(hm[1])))}px"` : '';
-          out.push(`<div class="artifact"><div class="artifact-bar"><span>html · <span class="artifact-id" title="Auto-saved id — ask Pond to reuse or edit it">${hid}</span></span><span class="artifact-actions">${copyLinkBtn(`/html/${hid}`)}<a class="artifact-btn" href="/html/${hid}" target="_blank" rel="noopener" title="Open full page">Open ↗</a></span></div><iframe sandbox="allow-scripts" loading="lazy"${hstyle} srcdoc="${esc(withPrelude(code))}"></iframe></div>`);
+          out.push(`<div class="artifact"><div class="artifact-bar"><span>html · <span class="artifact-id" title="Auto-saved id — ask Pond to reuse or edit it">${hid}</span></span><span class="artifact-actions">${pinArtifactBtn(`/html/${hid}`, htmlTitle(code))}${copyLinkBtn(`/html/${hid}`)}<a class="artifact-btn" href="/html/${hid}" target="_blank" rel="noopener" title="Open full page">Open ↗</a></span></div><iframe sandbox="allow-scripts" loading="lazy"${hstyle} srcdoc="${esc(withPrelude(code))}"></iframe></div>`);
         } else if (lang === 'chart') {
           const n = chartN++;
           const spec = views && typeof views[n] === 'string' ? views[n] : code;
