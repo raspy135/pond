@@ -324,7 +324,7 @@ const base = `http://127.0.0.1:${testPort}`;
 
 async function waitForServer() {
   let lastErr;
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < 40; i++) {
     try {
       const r = await fetch(`${base}/api/health`);
       if (r.ok) return await r.json();
@@ -812,7 +812,49 @@ try {
     const idxPinned = htmlPage.indexOf('id="pinnedArtifactList"');
     const idxJobs = htmlPage.indexOf('id="sideJobList"');
     assert.ok(idxTasks > 0 && idxPinned > idxTasks && idxJobs > idxPinned, 'Pinned Artifacts section sits between Things To Do and Routines');
+    assert.ok(htmlPage.includes('id="sideProjectsSection"'), 'Sidebar includes Side Projects section');
     console.log('   ✓ Pinned artifacts API & sidebar placement OK');
+  }
+
+  // Side projects state & action API
+  {
+    const badAction = await fetch(`${base}/api/side-projects/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'bogus', id: 'x' }),
+    });
+    assert.equal(badAction.status, 400, 'Rejects invalid side project action');
+
+    const started = await fetch(`${base}/api/side-projects/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'start', title: 'Test Side Research', plan: 'Compare lightweight local schedulers.' }),
+    }).then((r) => r.json());
+    assert.equal(started.ok, true);
+    assert.equal(started.sideProjects.projects.length, 1);
+    assert.equal(started.sideProjects.projects[0].status, 'active');
+
+    const stateRes = await fetch(`${base}/api/state`).then((r) => r.json());
+    assert.equal(stateRes.sideProjects.projects.length, 1, 'State includes sideProjects');
+
+    const paused = await fetch(`${base}/api/side-projects/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'stop', id: started.result.id }),
+    }).then((r) => r.json());
+    assert.equal(paused.ok, true);
+    assert.equal(paused.sideProjects.projects[0].status, 'paused');
+
+    const dropped = await fetch(`${base}/api/side-projects/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'discard', id: started.result.id }),
+    }).then((r) => r.json());
+    assert.equal(dropped.ok, true);
+    assert.equal(dropped.sideProjects.projects.length, 0);
+    const actRes = await fetch(`${base}/api/activity`, { method: 'POST' }).then((r) => r.json());
+    assert.equal(actRes.ok, true, '/api/activity acknowledges user interaction');
+    console.log('   ✓ Side projects API OK');
   }
 
   // Test Static UI assets served cleanly

@@ -51,6 +51,11 @@
         <div id="pluginStatus"></div>
       </div>
 
+      <div class="side-section" id="sideProjectsSection" hidden>
+        <div class="side-title">Side Projects <span class="count" id="sideProjectCount"></span></div>
+        <div id="sideProjectList" class="item-list"></div>
+      </div>
+
       <div class="side-section">
         <div class="side-title">Agenda & Events <span class="side-links"><span class="count" id="eventCount"></span><button id="openCalLink" class="link-btn" title="Open the calendar">calendar</button></span></div>
         <div id="eventList" class="item-list"><div class="empty">No upcoming events</div></div>
@@ -363,7 +368,7 @@
             </label>
             <label class="checkbox-field"><input type="checkbox" id="setAutoTasks" /> Autonomously work on open to-dos & research tasks</label>
             <label class="checkbox-field"><input type="checkbox" id="setBriefings" /> Proactive morning / midday / evening daily briefings & event ideas</label>
-            <label title="When nobody has used Pond for a while, it picks up things you wished for, offers one (at most once a day), and after your yes works on it by itself: research and files only, never email, purchases or settings. Auto = only with a local model, where idle time is free.">Side projects: work on your wishes while idle
+            <label title="When nobody has used Pond for a while, it looks for genuinely strong ideas from your chats, judges them strictly (dropping weak ones), builds the good ones by itself (research and files only — never email, purchases or settings), and shares the finished result during daytime idle so you can open the session or discard everything. Auto = only with a local model, where idle time is free.">Side projects: work on your wishes while idle
               <select id="setSideProjects">
                 <option value="auto">Auto (only with a local model)</option>
                 <option value="on">On</option>

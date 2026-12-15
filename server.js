@@ -102,6 +102,7 @@ import { sandboxUpgrade, announceSandboxUpgrade } from './lib/sandbox-upgrade.js
 import { startTurn, pushTurnEvent, endTurn, getRunningTurn, attachTurn, getRunningSessionIds, abortTurn, queueInjection } from './lib/turns.js';
 import { onSubagentReports, formatReports, stopSubagent } from './lib/subagents.js';
 import { registerGoalStarter, runGoalCommand, restoreGoals, getGoal } from './lib/goals.js';
+import { getPublicSideProjects, sideProjectCommand, noteUserActivity } from './lib/side-projects.js';
 import { loadPlugins, listPlugins, setPluginEnabled, savePluginSettings, reloadPlugins, handlePluginRoute, getPluginUiState, takeFooters, emitEvent } from './lib/plugins.js';
 import { getVapid, saveSubscription, removeSubscription, listSubscriptions, pushToAllDevices } from './lib/push.js';
 import { resolveSessionProfile, buildSystemPrompt, buildChatMessages, prepareSessionChatTurn, saveChatImages, compactSession, estimateSessionTokens, buildLiveContext, streamChat, runAgentTurn } from './lib/llm.js';
@@ -545,7 +546,7 @@ const server = http.createServer(async (req, res) => {
 
     // Main UI State snapshot
     if (req.method === 'GET' && pathname === '/api/state') {
-      const [llm, activeSessWrap, memory, notes, reminders, events, tasks, jobs, watches, emailStore, ms365, pendingApprovals, unreadNotifications, artifacts, pinnedArtifacts] =
+      const [llm, activeSessWrap, memory, notes, reminders, events, tasks, jobs, watches, emailStore, ms365, pendingApprovals, unreadNotifications, artifacts, pinnedArtifacts, sideProjects] =
         await Promise.all([
           resolveProfile(),
           chatFor(url.searchParams.get('session')).then((session) => ({ session })),
@@ -562,6 +563,7 @@ const server = http.createServer(async (req, res) => {
           getUnreadCount(),
           listArtifacts(),
           listPinnedArtifacts(),
+          getPublicSideProjects(),
         ]);
 
       const activeEmails = (emailStore.items || []).filter((e) => !e.dismissed);
@@ -609,6 +611,7 @@ const server = http.createServer(async (req, res) => {
         unreadNotifications,
         artifactsCount: artifacts.length,
         pinnedArtifacts,
+        sideProjects,
       });
     }
 
@@ -1120,6 +1123,17 @@ const server = http.createServer(async (req, res) => {
       broadcast({ type: 'artifacts_updated' });
       return sendJson(res, 200, r);
     }
+    if (req.method === 'GET' && pathname === '/api/side-projects') {
+      return sendJson(res, 200, await getPublicSideProjects());
+    }
+    if (req.method === 'POST' && pathname === '/api/side-projects/action') {
+      const body = await readJsonBody(req);
+      const action = String(body.action || '').toLowerCase();
+      if (!['start', 'stop', 'drop', 'discard'].includes(action)) return sendJson(res, 400, { error: 'action must be start, stop, drop or discard' });
+      const r = await sideProjectCommand({ action, id: body.id, title: body.title, plan: body.plan });
+      if (r.error) return sendJson(res, 400, r);
+      return sendJson(res, 200, { ok: true, result: r, sideProjects: await getPublicSideProjects() });
+    }
     const artifactApiMatch = pathname.match(/^\/api\/artifacts\/([A-Za-z0-9_-]+)$/);
     if (req.method === 'DELETE' && artifactApiMatch) {
       const r = await deleteArtifact(artifactApiMatch[1]);
@@ -1266,10 +1280,16 @@ const server = http.createServer(async (req, res) => {
         ...(session.subagent ? { subagent: session.subagent } : {}),
       });
     }
+    if (req.method === 'POST' && pathname === '/api/activity') {
+      noteUserActivity();
+      return sendJson(res, 200, { ok: true });
+    }
     if (req.method === 'GET' && pathname === '/api/sessions') {
-      return sendJson(res, 200, { ...(await loadSessionsIndex()), running: getRunningSessionIds() });
+      const idx = await loadSessionsIndex();
+      return sendJson(res, 200, { ...idx, sessions: (idx.sessions || []).filter((s) => !s?.hidden), running: getRunningSessionIds() });
     }
     if (req.method === 'POST' && pathname === '/api/sessions') {
+      noteUserActivity();
       const body = await readJsonBody(req).catch(() => ({}));
       let s = await createSession(String(body?.title || '').trim().slice(0, 80) || 'New chat');
       const ws = await getWorkspace(body?.workspace); // a new chat in the workspace the window shows
@@ -1341,6 +1361,7 @@ const server = http.createServer(async (req, res) => {
     }
     // /goal <args> for a chat (works while a reply is running: status, pause, clear, add, gates…).
     if (req.method === 'POST' && pathname === '/api/goal') {
+      noteUserActivity();
       const body = await readJsonBody(req).catch(() => ({}));
       const session = await chatFor(body?.sessionId);
       const result = await runGoalCommand(session.id, typeof body?.args === 'string' ? body.args : '');
@@ -1493,6 +1514,7 @@ const server = http.createServer(async (req, res) => {
 
     // Add a message to a reply that is still running: it reads it at its next step instead of being stopped.
     if (req.method === 'POST' && pathname === '/api/chat/inject') {
+      noteUserActivity();
       const body = await readJsonBody(req);
       const text = String(body.text || '').trim().slice(0, 20000);
       if (!text) return sendJson(res, 400, { error: 'Nothing to send' });
@@ -1516,6 +1538,7 @@ const server = http.createServer(async (req, res) => {
 
     // Main Streaming Chat Endpoint
     if (req.method === 'POST' && pathname === '/api/chat') {
+      noteUserActivity();
       const body = await readJsonBody(req, 40_000_000); // allows image attachments
       const clientId = typeof body.clientId === 'string' ? body.clientId : null;
       const requestId = typeof body.requestId === 'string' ? body.requestId : uid();

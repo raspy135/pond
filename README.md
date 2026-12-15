@@ -89,7 +89,8 @@ npm start                   # or start.bat / ./start.sh
 - Tracks your calendar (`.ics` sync), reminders, to-dos and routines, and gives morning / midday / evening briefings.
 - Sends **push notifications** to your phone and desktop — even when the app is closed.
 - Knows when to stay quiet: a do-not-disturb window means no "all clear" check-ins with nothing to act on.
-- **Side projects**: when nobody has used it for a while, Pond picks up something you wished for in chat, offers it (at most once a day) and, after your yes, works on it by itself in idle time — research and files only, nothing sent or bought — and reports at milestones. On by itself only with a local model.
+- **Side projects**: when nobody has used it for a while, Pond looks for genuinely worthwhile ideas it hasn't already answered, puts them through a strict critic, quietly builds the good ones behind the scenes — research and files only, nothing sent or bought, aborting the instant you start using Pond — and brings you the finished work during daytime idle with **Open the session** or **Discard** (removes everything). On by itself only with a local model.
+- **Idle insights**: in spare time Pond quietly reflects across your memory, topic docs, recent chats, recent emails (including orders/receipts) and calendar using read-only tools — and stays completely silent unless a strict judge agrees it found something concrete, verified and genuinely thoughtful (e.g. a price drop on something you bought, or a timely connection to an old wish).
 
 **Gets things done**
 - Drives a real browser through Microsoft's Playwright MCP server — e.g. "unsubscribe me from these promos". With Chrome installed, setup points it at your own Chrome (via the Playwright MCP Bridge extension), so it is signed in where you are.
@@ -115,7 +116,7 @@ npm start                   # or start.bat / ./start.sh
   Install Agent Skills from GitHub by pasting the `npx skills add owner/repo` line into the chat box.
 - **Plugins** — extend Pond with a small JavaScript API (tools, events, routes, UI). Example: tokens/second.
   [Write your first plugin in 5 minutes →](docs/plugins.md#your-first-plugin-5-minutes)
-- **Personality** — default, casual, concise, playful, or write your own.
+- **Personality** — pond (curious little creature), default, casual, concise, playful, or write your own.
 - **Appearance** — a cute ink-slime mascot with moods and color themes, or upload your own avatar.
 - **English or Japanese (日本語)** — the installer picks your system language; switch any time in Agent Hub → Appearance.
 

@@ -692,6 +692,153 @@ function syncArtifactPinButtons() {
   }
 }
 
+function markSideProjectCardDiscarded(id) {
+  if (!id) return;
+  for (const box of document.querySelectorAll(`.sp-msg-actions[data-sp-id="${CSS.escape(id)}"]`)) {
+    box.innerHTML = '<span class="sp-discarded-label">Discarded</span>';
+  }
+}
+
+function buildSideProjectMsgActions(sp) {
+  const box = document.createElement('div');
+  box.className = 'sp-msg-actions';
+  box.dataset.spId = sp.id;
+  if (sp.discarded) {
+    box.innerHTML = '<span class="sp-discarded-label">Discarded</span>';
+    return box;
+  }
+  if (sp.sessionId) {
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'sp-btn primary';
+    openBtn.textContent = 'Open the session';
+    openBtn.onclick = () => {
+      switchSession(sp.sessionId);
+      document.body.classList.remove('sidebar-open');
+    };
+    box.appendChild(openBtn);
+  }
+  const discardBtn = document.createElement('button');
+  discardBtn.type = 'button';
+  discardBtn.className = 'sp-btn danger';
+  discardBtn.textContent = 'Discard';
+  discardBtn.onclick = async () => {
+    discardBtn.disabled = true;
+    await runSideProjectAction('discard', sp.id);
+  };
+  box.appendChild(discardBtn);
+  return box;
+}
+
+function renderSideProjects(sp = {}) {
+  const section = $('#sideProjectsSection');
+  const el = $('#sideProjectList');
+  const countEl = $('#sideProjectCount');
+  if (!section || !el) return;
+  const projects = Array.isArray(sp?.projects) ? sp.projects : [];
+  if (countEl) countEl.textContent = projects.length || '';
+  section.hidden = projects.length === 0;
+  el.innerHTML = '';
+  if (!projects.length) return;
+
+  for (const p of projects) {
+    const div = document.createElement('div');
+    div.className = `item side-project-item${p.status === 'done' ? ' done' : ''}${p.sessionId ? ' clickable' : ''}`;
+    div.title = p.sessionId ? `${p.notes || p.plan || p.title}\n(Click to open chat)` : (p.notes || p.plan || p.title);
+    const statusText = p.working
+      ? `Working · ${p.steps || 0}/${p.maxSteps || 10}`
+      : p.status === 'active'
+        ? (p.steps > 0 ? `Step ${p.steps}/${p.maxSteps || 10} · works when idle` : 'Queued · works when idle')
+        : p.status === 'done' ? 'Done'
+        : p.status === 'blocked' ? 'Needs you'
+        : 'Paused';
+    const head = document.createElement('div');
+    head.className = 'side-project-head';
+    head.innerHTML = `<div class="side-project-title" data-no-i18n>${escapeHtml(p.title)}</div>`;
+    const sub = document.createElement('div');
+    sub.className = 'sub';
+    sub.textContent = statusText;
+    const body = document.createElement('div');
+    body.className = 'side-project-plan';
+    body.setAttribute('data-no-i18n', '');
+    body.textContent = p.notes || p.plan || '';
+    const actions = document.createElement('div');
+    actions.className = 'side-project-actions';
+    if (p.sessionId) {
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'sp-btn primary';
+      openBtn.textContent = 'Open the session';
+      openBtn.onclick = () => {
+        switchSession(p.sessionId);
+        document.body.classList.remove('sidebar-open');
+      };
+      actions.append(openBtn);
+    }
+    if (p.status === 'active') {
+      const pauseBtn = document.createElement('button');
+      pauseBtn.type = 'button';
+      pauseBtn.className = 'sp-btn';
+      pauseBtn.textContent = 'Pause';
+      pauseBtn.onclick = () => runSideProjectAction('stop', p.id);
+      actions.append(pauseBtn);
+    } else if (p.status === 'paused' || p.status === 'blocked') {
+      const resumeBtn = document.createElement('button');
+      resumeBtn.type = 'button';
+      resumeBtn.className = 'sp-btn';
+      resumeBtn.textContent = 'Resume';
+      resumeBtn.onclick = () => runSideProjectAction('start', p.id);
+      actions.append(resumeBtn);
+    }
+    const discardBtn = document.createElement('button');
+    discardBtn.type = 'button';
+    discardBtn.className = 'sp-btn danger';
+    discardBtn.textContent = 'Discard';
+    discardBtn.onclick = () => runSideProjectAction('discard', p.id);
+    actions.append(discardBtn);
+    if (p.sessionId) {
+      div.addEventListener('click', (e) => {
+        if (!e.target.closest('button')) {
+          switchSession(p.sessionId);
+          document.body.classList.remove('sidebar-open');
+        }
+      });
+    }
+    div.append(head, sub, body, actions);
+    el.appendChild(div);
+  }
+}
+
+async function runSideProjectAction(action, id) {
+  try {
+    const res = await fetch('/api/side-projects/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, id }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not update side project');
+    renderSideProjects(data.sideProjects || {});
+    if (action === 'discard' || action === 'drop') {
+      markSideProjectCardDiscarded(id);
+      if (typeof loadWorkspaces === 'function') loadWorkspaces().catch(() => {});
+      await loadSessions();
+      if (data.result?.discardedSessionId && currentSessionId === data.result.discardedSessionId) {
+        currentSessionId = null;
+        await loadConversation({ force: true });
+      }
+      showToast('Discarded — session and files removed');
+    } else if (action === 'start') {
+      showToast('Resumed — Pond will work on it when idle');
+    } else if (action === 'stop') {
+      showToast('Side project paused');
+    }
+  } catch (err) {
+    refreshState();
+    showToast(err?.message || 'Could not update side project');
+  }
+}
+
 function renderPinnedArtifacts(list = []) {
   pinnedArtifacts = Array.isArray(list) ? list : [];
   pinnedArtifactUrls.clear();
@@ -884,7 +1031,7 @@ function markStopped(bodyEl) {
   row.querySelector('.msg-col')?.appendChild(note);
 }
 
-function addMessage(role, text, { proactive = false, tag = '' } = {}) {
+function addMessage(role, text, { proactive = false, tag = '', sideProject = null } = {}) {
   const row = document.createElement('div');
   row.className = `msg-row ${role}${proactive ? ' slip' : ''}`; // a message Pond sent on its own: drawn as a slip in the Pond look
   if (role === 'assistant') {
@@ -922,6 +1069,7 @@ function addMessage(role, text, { proactive = false, tag = '' } = {}) {
   body.textContent = text;
   body.dataset.rawText = text || '';
   bubble.appendChild(body);
+  if (sideProject && sideProject.id) bubble.appendChild(buildSideProjectMsgActions(sideProject));
   col.appendChild(bubble);
 
   const actions = document.createElement('div');
@@ -1883,6 +2031,18 @@ async function sendMessage(text) {
   }
 }
 
+// Notify the server when the user actively interacts with Pond so background C=1 idle work yields immediately.
+let lastActivityPingAt = 0;
+function pingUserActivity() {
+  if (document.visibilityState !== 'visible') return;
+  const now = Date.now();
+  if (now - lastActivityPingAt < 30_000) return;
+  lastActivityPingAt = now;
+  fetch('/api/activity', { method: 'POST', headers: { 'X-Pond-Client': '1' } }).catch(() => {});
+}
+window.addEventListener('pointerdown', pingUserActivity, { passive: true });
+window.addEventListener('keydown', pingUserActivity, { passive: true });
+
 // ---------- State & Sidebar ----------
 let latestPendingApprovals = [];
 
@@ -2001,6 +2161,9 @@ async function refreshState() {
         taskList.appendChild(div);
       }
     }
+
+    // Side Projects
+    renderSideProjects(s.sideProjects || {});
 
     // Pinned Artifacts
     renderPinnedArtifacts(s.pinnedArtifacts || []);
@@ -3460,7 +3623,7 @@ async function loadPersonaPanel() {
   const s = await fetch('/api/settings').then((r) => r.json()).catch(() => ({}));
   const persona = s.persona || { preset: 'default', custom: '', presets: {} };
   const presets = persona.presets || {};
-  const labels = { default: 'Default — warm chief-of-staff', casual: 'Casual — like a friend', concise: 'Concise — straight to the point', playful: 'Playful — fun and upbeat', custom: 'Custom — write your own' };
+  const labels = { pond: 'Pond — curious little creature', default: 'Default — warm chief-of-staff', casual: 'Casual — like a friend', concise: 'Concise — straight to the point', playful: 'Playful — fun and upbeat', custom: 'Custom — write your own' };
   el.innerHTML = `
     <div class="persona-grid">
       <label>Name<input type="text" data-k="name" maxlength="40" value="${escapeHtml(s.assistantName || 'Pond')}"></label>
@@ -4221,7 +4384,7 @@ async function loadConversation({ force = true, silent = false } = {}) {
           continue;
         }
         history.push({ role: 'assistant', content: m.content || '' });
-        const bodyEl = addMessage('assistant', '', { proactive: !!m.proactive, tag: m.tag || '' });
+        const bodyEl = addMessage('assistant', '', { proactive: !!m.proactive, tag: m.tag || '', sideProject: m.sideProject || null });
         if (m.ts) bodyEl.closest('.msg-row').dataset.ts = m.ts;
         if (m.reasoning) addThoughtBlock(bodyEl.closest('.bubble'), m.reasoning, { open: false, label: 'Thought' });
         renderAssistantBody(bodyEl, m.content || '', m.chartViews);
@@ -4564,7 +4727,7 @@ function connectEvents() {
     if (payload.type === 'sessions_updated') { loadSessions(); if (payload.sessionId === currentSessionId) loadConversation({ force: false, silent: true }); return; }
     if (payload.type === 'proactive') {
       if (!payload.sessionId || payload.sessionId === currentSessionId) {
-        const bodyEl = addMessage('assistant', '', { proactive: true, tag: payload.tag || '' });
+        const bodyEl = addMessage('assistant', '', { proactive: true, tag: payload.tag || '', sideProject: payload.sideProject || null });
         renderAssistantBody(bodyEl, payload.text);
         history.push({ role: 'assistant', content: payload.text });
       }
@@ -4627,6 +4790,20 @@ function connectEvents() {
     if (payload.type === 'goal') {
       if (payload.sessionId === currentSessionId) renderGoalBar(payload.goal || null);
       loadSessions();
+      return;
+    }
+
+    if (payload.type === 'side_projects_updated') {
+      if (payload.discardedId) markSideProjectCardDiscarded(payload.discardedId);
+      if (payload.discardedSessionId) {
+        if (typeof loadWorkspaces === 'function') loadWorkspaces().catch(() => {});
+        loadSessions();
+        if (currentSessionId === payload.discardedSessionId) {
+          currentSessionId = null;
+          loadConversation({ force: true });
+        }
+      }
+      refreshState();
       return;
     }
 

@@ -142,9 +142,10 @@ html[data-look=plate] .pm-icosa{--pm-wire:currentColor}
     return el;
   }
 
-  // ---------- Icosahedron character: a wireframe regular icosahedron, turning slowly like a specimen on a plate ----------
-  // Moods drive the motion: happy = slow turn · thinking = fast spin · wow = one vertex lit in a stain colour + hop ·
-  // sleepy = nearly still and faint · sad = slow, tipped forward. Back edges are fainter and thinner (depth cue).
+  // ---------- Icosahedron character: a small intelligent organism, expressive purely through motion ----------
+  // happy = contented buoyant float · thinking = fast spin · wow = lit vertex pulse + joyful hop ·
+  // sleepy = slow night breathing (expand/contract, dim, barely drifting) · excited = brief spin + hop on return ·
+  // sad = slow, tipped forward. Velocity eases smoothly (inertia) so mood transitions never jump.
   const PHI = (1 + Math.sqrt(5)) / 2;
   const ICO_V = [[-1, PHI, 0], [1, PHI, 0], [-1, -PHI, 0], [1, -PHI, 0], [0, -1, PHI], [0, 1, PHI], [0, -1, -PHI], [0, 1, -PHI], [PHI, 0, -1], [PHI, 0, 1], [-PHI, 0, -1], [-PHI, 0, 1]]
     .map((v) => { const l = Math.hypot(...v); return v.map((x) => x / l); });
@@ -153,22 +154,40 @@ html[data-look=plate] .pm-icosa{--pm-wire:currentColor}
     const d = Math.hypot(ICO_V[i][0] - ICO_V[j][0], ICO_V[i][1] - ICO_V[j][1], ICO_V[i][2] - ICO_V[j][2]);
     if (d < 1.1) ICO_E.push([i, j]); // edge length of the unit icosahedron ≈ 1.05
   }
-  const ICO_SPEED = { happy: 0.32, thinking: 2.4, wow: 1.1, sleepy: 0.06, sad: 0.16 };
+  const ICO_SPEED = { happy: 0.30, thinking: 2.9, wow: 1.35, sleepy: 0.045, sad: 0.14 };
   const icoState = new WeakMap();
   const SVGNS = 'http://www.w3.org/2000/svg';
-  function icoDraw(el, t) {
+  function icoDraw(el, t, nowMs = performance.now()) {
     const st = icoState.get(el);
     if (!st) return;
     const mood = el.dataset.mood || 'happy';
-    const a = st.phase + t * (ICO_SPEED[mood] ?? 0.3);
-    const tilt = mood === 'sad' ? 0.75 : 0.42;
+    const excited = st.excitedUntil > nowMs && mood !== 'thinking';
+    const dt = st.lastNow ? Math.min(0.1, Math.max(0, (nowMs - st.lastNow) / 1000)) : 0;
+    st.lastNow = nowMs;
+    const targetVel = excited ? 2.15 : (ICO_SPEED[mood] ?? 0.3);
+    st.vel += (targetVel - st.vel) * Math.min(1, dt * 4.5);
+    st.angle += dt * st.vel;
+
+    // Buoyant float when content, slow rhythmic breathing when asleep at night
+    const isSleepy = mood === 'sleepy' && !excited;
+    const breath = Math.sin(t * 1.15 + st.phase); // ~5.5s calm breath cycle
+    const radius = isSleepy ? 38 * (1 + 0.048 * breath) : 38;
+    const floatY = isSleepy ? breath * 1.1
+      : mood === 'happy' && !excited ? Math.sin(t * 1.45 + st.phase) * 3.0
+      : mood === 'wow' || excited ? Math.sin(t * 6.5) * 1.4 : 0;
+
+    const a = st.angle;
+    const tilt = mood === 'sad' ? 0.78
+      : mood === 'thinking' ? 0.48 + Math.sin(t * 3.2) * 0.06
+      : isSleepy ? 0.34 + breath * 0.03
+      : 0.42 + Math.sin(t * 0.8 + st.phase) * 0.04;
     const ca = Math.cos(a), sa = Math.sin(a), ct = Math.cos(tilt), stt = Math.sin(tilt);
     const P = ICO_V.map(([x, y, z]) => {
       const x1 = x * ca + z * sa, z1 = -x * sa + z * ca; // turn about the vertical axis
       const y2 = y * ct - z1 * stt, z2 = y * stt + z1 * ct; // tip toward the viewer
-      return [x1 * 38, -y2 * 38, z2];
+      return [x1 * radius, -y2 * radius + floatY, z2];
     });
-    const dim = mood === 'sleepy' ? 0.5 : 1;
+    const dim = isSleepy ? (0.44 + 0.14 * (breath + 1) / 2) : 1;
     ICO_E.forEach(([i, j], k) => {
       const ln = st.lines[k], z = (P[i][2] + P[j][2]) / 2; // -1 back … 1 front
       ln.setAttribute('x1', P[i][0].toFixed(2)); ln.setAttribute('y1', P[i][1].toFixed(2));
@@ -176,11 +195,12 @@ html[data-look=plate] .pm-icosa{--pm-wire:currentColor}
       ln.setAttribute('stroke-opacity', ((0.28 + 0.72 * (z + 1) / 2) * dim).toFixed(2));
       ln.setAttribute('stroke-width', (0.7 + 0.9 * (z + 1) / 2).toFixed(2)); // px (non-scaling): crisp at 34 px and 100 px
     });
+    const pulseR = 4.6 + 1.1 * Math.sin(t * 8.5);
     P.forEach((p, i) => {
       const c = st.dots[i];
       c.setAttribute('cx', p[0].toFixed(2)); c.setAttribute('cy', p[1].toFixed(2));
-      const lit = mood === 'wow' && i === st.litVertex;
-      c.setAttribute('r', lit ? 5 : (1.4 + 1.6 * (p[2] + 1) / 2).toFixed(2));
+      const lit = (mood === 'wow' || excited) && i === st.litVertex;
+      c.setAttribute('r', lit ? pulseR.toFixed(2) : (1.4 + 1.6 * (p[2] + 1) / 2).toFixed(2));
       c.setAttribute('class', lit ? 'pm-ico-lit' : '');
       c.setAttribute('fill-opacity', lit ? 1 : ((0.3 + 0.7 * (p[2] + 1) / 2) * dim).toFixed(2));
     });
@@ -191,10 +211,20 @@ html[data-look=plate] .pm-icosa{--pm-wire:currentColor}
     icoRaf = 0;
     const t = (now - icoStart) / 1000;
     const live = document.querySelectorAll('.pm-icosa.pm-alive, .pm-icosa.pm-working, .pm-icosa.pm-preview');
-    live.forEach((el) => icoDraw(el, t));
+    live.forEach((el) => icoDraw(el, t, now));
     if (live.length && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) icoRaf = requestAnimationFrame(icoLoop);
   }
   const icoKick = () => { if (!icoRaf) icoRaf = requestAnimationFrame(icoLoop); };
+  function excite(el, ms = 2500) {
+    if (!el) return;
+    const st = icoState.get(el);
+    if (st) {
+      st.excitedUntil = performance.now() + ms;
+      st.litVertex = Math.floor(Math.random() * 12);
+      icoKick();
+    }
+    act(el, 'jump');
+  }
   function createIcosa(mood = 'happy') {
     injectCss();
     const el = document.createElement('span');
@@ -211,8 +241,9 @@ html[data-look=plate] .pm-icosa{--pm-wire:currentColor}
     move.className = 'pm-move';
     move.appendChild(svgEl);
     el.appendChild(move);
-    icoState.set(el, { lines, dots, phase: Math.random() * Math.PI * 2, litVertex: Math.floor(Math.random() * 12) });
-    icoDraw(el, 0); // a still pose for history avatars; live ones turn
+    const phase = Math.random() * Math.PI * 2;
+    icoState.set(el, { lines, dots, phase, angle: phase, vel: ICO_SPEED[el.dataset.mood] ?? 0.3, lastNow: 0, excitedUntil: 0, litVertex: Math.floor(Math.random() * 12) });
+    icoDraw(el, 0, performance.now()); // a still pose for history avatars; live ones turn
     if (el.dataset.mood === 'thinking') el.classList.add('pm-working');
     new MutationObserver(icoKick).observe(el, { attributes: true, attributeFilter: ['class', 'data-mood'] });
     icoKick();
@@ -259,17 +290,61 @@ html[data-look=plate] .pm-icosa{--pm-wire:currentColor}
     setTimeout(done, 1500); // safety net if animationend never fires
   }
 
-  // Idle life: every 7-15 s the alive mascot (newest reply) jumps or spins.
+  // Idle life: every 7-15 s the slime/image mascot jumps or spins; the icosahedron floats calmly on its own.
   function scheduleIdleMove() {
     setTimeout(() => {
       if (document.visibilityState === 'visible') {
-        const el = document.querySelector('.pond-mascot.pm-alive:not(.pm-working)');
+        const el = document.querySelector('.pond-mascot.pm-alive:not(.pm-working):not(.pm-icosa)');
         if (el) act(el, Math.random() < 0.65 ? 'jump' : 'spin');
       }
       scheduleIdleMove();
     }, 7000 + Math.random() * 8000);
   }
   scheduleIdleMove();
+
+  // Night breathing + welcome-back excitement when returning after a while away
+  const LAST_SEEN_KEY = 'pond_last_seen_at';
+  const RETURN_EXCITE_MS = 2 * 3_600_000; // ≥ 2 hours away
+  let lastUserInteractAt = Date.now();
+  const markInteract = () => { lastUserInteractAt = Date.now(); };
+  window.addEventListener('pointerdown', markInteract, { passive: true });
+  window.addEventListener('keydown', markInteract, { passive: true });
+
+  function checkWelcomeBack() {
+    try {
+      const prev = Number(localStorage.getItem(LAST_SEEN_KEY) || 0);
+      const now = Date.now();
+      localStorage.setItem(LAST_SEEN_KEY, String(now));
+      if (prev > 0 && now - prev >= RETURN_EXCITE_MS) {
+        setTimeout(() => {
+          const el = document.querySelector('.pond-mascot.pm-alive:not(.pm-working)');
+          if (el) excite(el, 2600);
+        }, 450);
+      }
+    } catch { /* storage blocked */ }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkWelcomeBack();
+    else try { localStorage.setItem(LAST_SEEN_KEY, String(Date.now())); } catch { /* ignore */ }
+  });
+  checkWelcomeBack();
+
+  // Late at night (23:00–06:00), when idle for a few minutes, drift into calm slow breathing
+  setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    const el = document.querySelector('.pond-mascot.pm-alive:not(.pm-working)');
+    if (!el) return;
+    const h = new Date().getHours();
+    const isNight = h >= 23 || h < 6;
+    const quietEnough = Date.now() - lastUserInteractAt > 3 * 60_000;
+    if (isNight && quietEnough && el.dataset.mood === 'happy') {
+      el.dataset.mood = 'sleepy';
+      icoKick();
+    } else if (!isNight && el.dataset.mood === 'sleepy') {
+      el.dataset.mood = 'happy';
+      icoKick();
+    }
+  }, 30_000);
 
   // ---------- Palettes (configurable in Agent Hub → Appearance; server setting ui.mascotPalette) ----------
   const PALETTES = {
@@ -315,5 +390,5 @@ html[data-look=plate] .pm-icosa{--pm-wire:currentColor}
     return p;
   }
 
-  window.PondMascot = { create, createImage, createIcosa, setMood, act, setPalette, resolvePalette, PALETTES, MOODS };
+  window.PondMascot = { create, createImage, createIcosa, setMood, act, excite, setPalette, resolvePalette, PALETTES, MOODS };
 })();
