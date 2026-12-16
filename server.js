@@ -1129,7 +1129,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/side-projects/action') {
       const body = await readJsonBody(req);
       const action = String(body.action || '').toLowerCase();
-      if (!['start', 'stop', 'drop', 'discard'].includes(action)) return sendJson(res, 400, { error: 'action must be start, stop, drop or discard' });
+      if (!['start', 'stop', 'dismiss', 'drop', 'discard'].includes(action)) return sendJson(res, 400, { error: 'action must be start, stop, dismiss, drop or discard' });
       const r = await sideProjectCommand({ action, id: body.id, title: body.title, plan: body.plan });
       if (r.error) return sendJson(res, 400, r);
       return sendJson(res, 200, { ok: true, result: r, sideProjects: await getPublicSideProjects() });

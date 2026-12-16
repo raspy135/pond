@@ -375,6 +375,10 @@
                 <option value="off">Off</option>
               </select>
             </label>
+            <label class="checkbox-field" title="Off by default. While Pond is idle it picks something it got wrong in recent chats, turns it into a small checkable task (a real one from the web when one fits) and tries it with tools on the RSI model profile. Point that profile at the Tsuki proxy so the trial lands in its waking logs."><input type="checkbox" id="setRsiEnabled" /> RSI: study on its own while idle (self-improvement, opt-in)</label>
+            <label title="The LLM profile the RSI study turns use. Pick the Tsuki proxy profile so every trial lands in its waking logs.">RSI model profile (the profile RSI's study turns run on)
+              <select id="setRsiProfile"><option value="">Same as the active profile</option></select>
+            </label>
             <div class="form-actions">
               <button id="saveProactiveBtn" class="btn primary">Save Proactive Settings</button>
             </div>

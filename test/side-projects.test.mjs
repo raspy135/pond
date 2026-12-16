@@ -153,6 +153,44 @@ test('discard removes the dedicated session, workspace folder/files, and marks t
   assert.equal(spMsg?.sideProject?.discarded, true, 'Report card marked discarded');
 });
 
+test('dismiss hides a side project from the sidebar without deleting session, files, or report card', async () => {
+  const reportChat = await storage.createSession('Main chat dismiss', { activate: true });
+  const spSession = await storage.createSession('⚡ Side project · Keep files test', { activate: false });
+  const ws = await workspaces.createWorkspace('Side - Keep files test');
+  const noteFile = path.join(ws.dir, 'notes.md');
+  writeFileSync(noteFile, '# Keep me\n', 'utf8');
+
+  const started = await sp.sideProjectCommand({ action: 'start', title: 'Keep files test', plan: 'Write notes.' });
+  await storage.appendToSession(reportChat.id, {
+    role: 'assistant', content: 'Ready', proactive: true, tag: 'Side project',
+    sideProject: { id: started.id, sessionId: spSession.id, title: 'Keep files test', discarded: false },
+  });
+  await storage.updateJson('side-projects.json', {}, (s) => ({
+    ...s,
+    projects: (s.projects || []).map((p) => (p.id === started.id ? { ...p, sessionId: spSession.id, workspace: ws.id, reportSessionId: reportChat.id, status: 'done' } : p)),
+  }));
+
+  assert.equal((await sp.getPublicSideProjects()).projects.some((p) => p.id === started.id), true, 'Visible before dismiss');
+  const res = await sp.sideProjectCommand({ action: 'dismiss', id: started.id });
+  assert.equal(res.ok, true);
+  assert.equal(res.dismissed, true);
+  assert.equal(res.status, 'done');
+  assert.equal((await sp.getPublicSideProjects()).projects.some((p) => p.id === started.id), false, 'Hidden from sidebar after dismiss');
+  assert.ok(await storage.loadSession(spSession.id), 'Side project session preserved');
+  assert.ok(await workspaces.getWorkspace(ws.id), 'Side project workspace preserved');
+  assert.equal(existsSync(noteFile), true, 'Side project files preserved');
+  const updatedMain = await storage.loadSession(reportChat.id);
+  const spMsg = updatedMain.messages.find((m) => m.sideProject?.id === started.id);
+  assert.equal(spMsg?.sideProject?.discarded, false, 'Report card not marked discarded');
+  assert.ok((await sp.sideProjectCommand({ action: 'dismiss', id: 'nope' })).error);
+
+  // Resuming via start clears dismissed and makes it visible again
+  const resumed = await sp.sideProjectCommand({ action: 'start', id: started.id });
+  assert.equal(resumed.ok, true);
+  assert.equal((await sp.getPublicSideProjects()).projects.some((p) => p.id === started.id), true, 'Visible again after resume');
+  await sp.sideProjectCommand({ action: 'discard', id: started.id });
+});
+
 test('the chat can hand over, list, pause, resume and drop a project', async () => {
   assert.ok((await sp.sideProjectCommand({ action: 'start' })).error);
   const started = await sp.sideProjectCommand({ action: 'start', title: 'Microwave remote', plan: 'ESP32 design, parts list and firmware.' });

@@ -845,6 +845,15 @@ try {
     assert.equal(paused.ok, true);
     assert.equal(paused.sideProjects.projects[0].status, 'paused');
 
+    const dismissed = await fetch(`${base}/api/side-projects/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'dismiss', id: started.result.id }),
+    }).then((r) => r.json());
+    assert.equal(dismissed.ok, true);
+    assert.equal(dismissed.result.dismissed, true);
+    assert.equal(dismissed.sideProjects.projects.length, 0, 'Dismissed project is hidden from sidebar');
+
     const dropped = await fetch(`${base}/api/side-projects/action`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

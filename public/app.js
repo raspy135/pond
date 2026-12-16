@@ -790,6 +790,13 @@ function renderSideProjects(sp = {}) {
       resumeBtn.onclick = () => runSideProjectAction('start', p.id);
       actions.append(resumeBtn);
     }
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'sp-btn';
+    dismissBtn.textContent = 'Dismiss';
+    dismissBtn.title = 'Hide from sidebar (keeps session and files)';
+    dismissBtn.onclick = () => runSideProjectAction('dismiss', p.id);
+    actions.append(dismissBtn);
     const discardBtn = document.createElement('button');
     discardBtn.type = 'button';
     discardBtn.className = 'sp-btn danger';
@@ -828,6 +835,8 @@ async function runSideProjectAction(action, id) {
         await loadConversation({ force: true });
       }
       showToast('Discarded — session and files removed');
+    } else if (action === 'dismiss') {
+      showToast('Dismissed from sidebar — session and files kept');
     } else if (action === 'start') {
       showToast('Resumed — Pond will work on it when idle');
     } else if (action === 'stop') {
@@ -3377,6 +3386,10 @@ async function loadHubData() {
   fastSel.innerHTML = '<option value="">Same as active profile</option>' + activeSel.innerHTML;
   activeSel.value = llmRes.activeProfile || pKeys[0] || 'default';
   fastSel.value = llmRes.fastProfile || '';
+  const rsiSel = $('#setRsiProfile');
+  if (rsiSel) {
+    rsiSel.innerHTML = '<option value="">Same as the active profile</option>' + pKeys.map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(llmRes.profiles[k].label || k)} (${escapeHtml(k)})</option>`).join('');
+  }
   syncLlmProfileFields(llmRes, activeSel.value);
   $('#llmJsonEditor').value = JSON.stringify({ activeProfile: llmRes.activeProfile, fastProfile: llmRes.fastProfile, profiles: llmRes.profiles }, null, 2);
   $('#pythonStatusLabel').textContent = pyRes?.available
@@ -3397,6 +3410,8 @@ async function loadHubData() {
   $('#setAutoTasks').checked = Boolean(settings.proactive?.autoExecuteTasks);
   $('#setBriefings').checked = Boolean(settings.proactive?.proactiveBriefings);
   if ($('#setSideProjects')) $('#setSideProjects').value = ['on', 'off'].includes(settings.proactive?.sideProjects) ? settings.proactive.sideProjects : 'auto';
+  if ($('#setRsiEnabled')) $('#setRsiEnabled').checked = Boolean(settings.rsi?.enabled);
+  if ($('#setRsiProfile')) { const rp = settings.rsi?.profile || ''; $('#setRsiProfile').value = [...$('#setRsiProfile').options].some((o) => o.value === rp) ? rp : ''; }
 
   // Email tab
   $('#setEmailEnabled').checked = Boolean(settings.email?.enabled);
@@ -5342,6 +5357,7 @@ $('#saveProactiveBtn').addEventListener('click', async () => {
         proactiveBriefings: $('#setBriefings').checked,
         ...($('#setSideProjects') ? { sideProjects: $('#setSideProjects').value } : {}),
       },
+      ...($('#setRsiEnabled') ? { rsi: { enabled: $('#setRsiEnabled').checked, profile: ($('#setRsiProfile')?.value || '').trim() } } : {}),
     }),
   });
   showToast('Proactive & calendar settings saved!');
