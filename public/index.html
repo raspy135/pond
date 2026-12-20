@@ -28,7 +28,6 @@
         <button id="wsRename" class="mini-icon-btn" type="button" title="Rename workspace" aria-label="Rename workspace" hidden><span data-icon="pencil" data-size="13"></span></button>
         <button id="wsDelete" class="mini-icon-btn" type="button" title="Delete workspace (its files stay)" aria-label="Delete workspace" hidden><span data-icon="close" data-size="13"></span></button>
       </div>
-      <button id="newChatBtn" class="new-chat-btn"><span data-icon="plus" data-size="15"></span><span>New chat</span></button>
       <div class="side-search">
         <span data-icon="search" data-size="14"></span>
         <input id="searchInput" type="search" placeholder="Search chats, email, notifications" autocomplete="off" spellcheck="false" aria-label="Search" />
@@ -105,10 +104,6 @@
           <button id="menuBtn" class="icon-btn" aria-label="Toggle sidebar">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
           </button>
-          <div id="proactivePill" class="status-pill" title="Proactive autonomy status">
-            <span class="pulse-dot" id="proactiveDot"></span>
-            <span id="proactivePillText">Proactive</span>
-          </div>
           <div class="model-switch">
             <button id="modelChip" class="status-pill model-chip" type="button" aria-haspopup="menu" aria-expanded="false" title="Switch model / reasoning effort">
               <span data-icon="cpu" data-size="13"></span><span id="modelChipText">Model</span><span id="modelChipEffort" class="model-chip-effort"></span>
@@ -122,6 +117,9 @@
           <button id="approvalsBtn" class="top-action-btn" title="Sentinel Approvals" hidden>
             <span data-icon="shield" data-size="17"></span>
             <span class="badge danger" id="approvalsBadge">0</span>
+          </button>
+          <button id="newChatBtn" class="top-action-btn" title="New chat" aria-label="New chat">
+            <span data-icon="plus" data-size="17"></span>
           </button>
           <button id="syncChatBtn" class="top-action-btn" title="Sync / reload latest messages">
             <span data-icon="refresh" data-size="16"></span>
@@ -142,7 +140,7 @@
           </button>
         </div>
       </header>
-      <div id="activityStrip" class="activity-strip" role="status" aria-live="polite" hidden><span class="spinner"></span><span id="activityText"></span></div>
+
 
       <!-- Browser notification permission nudge bar (shown only when permission === 'default') -->
       <div id="notifBanner" class="banner info" hidden>

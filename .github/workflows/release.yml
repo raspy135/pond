@@ -1,0 +1,43 @@
+name: Publish Pond release
+
+# After testing, push an annotated tag with a "Publish " title, for example
+# git tag -a v0.7.2 -m "Publish Image compatibility and chat navigation"
+# git push origin v0.7.2
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read the public tag and check its target
+        run: |
+          git init -q
+          git fetch --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_REF:$GITHUB_REF"
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$(git cat-file -t "$GITHUB_REF")" == tag ]]; then
+            subject=$(git for-each-ref --format='%(contents:subject)' "$GITHUB_REF")
+            if [[ "$subject" == "Publish "?* ]]; then
+              echo "title=${subject#Publish }" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+        id: tag
+      - name: Package the tagged commit and publish with its release notes
+        if: steps.tag.outputs.title != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.tag.outputs.title }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          test "v$(git show "$GITHUB_SHA:package.json" | jq -er .version)" = "$tag"
+          git show "$GITHUB_SHA:docs/releases/$tag.md" > notes.md
+          test -s notes.md
+          zip="pond-$tag.zip"
+          git archive --format=zip --prefix="pond-$tag/" --output="$zip" "$GITHUB_SHA"
+          unzip -tq "$zip"
+          gh release create "$tag" "$zip" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$tag — $TITLE" --notes-file notes.md

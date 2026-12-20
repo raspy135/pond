@@ -2091,7 +2091,6 @@ async function refreshState() {
     $('#proactiveLine').textContent = s.proactive?.enabled
       ? `Proactive ${aggr} · every ${s.proactive.intervalMin}m`
       : 'Proactive off';
-    $('#proactivePillText').textContent = s.proactive?.enabled ? `Proactive · ${aggr}` : 'Proactive off';
     $('#emailStatusLine').textContent = s.ms365Connected && s.emailConfigured
       ? `Email: M365 (${s.ms365Account || 'on'}) + IMAP · ${s.emailCount || 0}`
       : s.ms365Connected
@@ -3663,7 +3662,9 @@ async function loadPersonaPanel() {
   nameEl.oninput = preview; customEl.oninput = preview;
   el.querySelector('[data-act="save-persona"]').onclick = async () => {
     if (presetEl.value === 'custom' && !customEl.value.trim()) { showToast('Describe the personality first'); customEl.focus(); return; }
-    await fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assistantName: nameEl.value.trim() || 'Pond', persona: { preset: presetEl.value, custom: customEl.value } }) });
+    const r = await fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assistantName: nameEl.value.trim() || 'Pond', persona: { preset: presetEl.value, custom: customEl.value } }) }).catch(() => null);
+    const saved = r?.ok ? await r.json().catch(() => null) : null;
+    if (saved?.settings?.persona?.preset !== presetEl.value) { showToast('Could not save the personality'); return; }
     showToast('Personality saved — applies from the next message');
     refreshState();
   };
@@ -4112,7 +4113,7 @@ function addAgentCard(m) {
   return wrap;
 }
 
-const sessUi = { renamingId: null, dragging: false, pinned: [], suppressClick: 0 };
+const sessUi = { renamingId: null, dragging: false, pinned: [], suppressClick: 0, expanded: new Set(), collapsed: new Set() };
 
 async function savePins(ids) {
   sessUi.pinned = ids;
@@ -4158,7 +4159,7 @@ function startRename(row, s) {
 function attachSessionDrag(row, list) {
   row.addEventListener('contextmenu', (e) => { if (e.pointerType === 'touch' || sessUi.dragging) e.preventDefault(); });
   row.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || sessUi.renamingId || e.target.closest('.sess-act')) return;
+    if (e.button !== 0 || sessUi.renamingId || e.target.closest('.sess-act, .sess-sub-toggle')) return;
     const touch = e.pointerType !== 'mouse';
     const startY = e.clientY, startX = e.clientX;
     let active = false, timer = null, scrollTimer = null, lastY = startY;
@@ -4235,9 +4236,10 @@ async function loadSessions({ force = false } = {}) {
     // The list shows the open chat's workspace (a chat opened from search or a notification brings you there).
     const open = (data.sessions || []).find((s) => s.id === currentSessionId);
     if (open && wsOf(open) !== currentWs) { currentWs = wsOf(open); renderWsBar(); }
-    data.sessions = (data.sessions || []).filter((s) => wsOf(s) === currentWs);
+    data.sessions = (data.sessions || []).filter((s) => wsOf(s) === currentWs && !String(s.title || '').startsWith('⚡')); // hide routine chats from main session list
     const dataKey = sessionsKeyOf(data);
-    const renderKey = `${dataKey}#${currentSessionId || ''}`;
+    const expKey = `${[...sessUi.expanded].sort().join(',')}/${[...sessUi.collapsed].sort().join(',')}`;
+    const renderKey = `${dataKey}#${currentSessionId || ''}#${expKey}`;
     if (!force && renderKey === lastSessionsDataKey) return;
     lastSessionsDataKey = renderKey;
     const list = $('#sessionList');
@@ -4250,14 +4252,15 @@ async function loadSessions({ force = false } = {}) {
     sessUi.pinned = (data.pinned || []).filter((id) => byId.has(id));
     const pinnedSet = new Set(sessUi.pinned);
     const runningSet = new Set(data.running || []); // chats with a reply in progress
-    // Sub-agent chats sit right under the chat that started them (newest first); orphans stay in the list as usual.
+    // Sub-agent chats sit collapsed under the chat that started them (newest first); orphans stay in the list as usual.
     const kids = new Map();
     for (const s of sessions) {
       const p = s.subagent?.parentId;
       if (p && byId.has(p) && p !== s.id) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(s); }
     }
     const isKid = (s) => Boolean(s.subagent?.parentId && kids.get(s.subagent.parentId)?.includes(s));
-    const withKids = (list) => list.flatMap((s) => [s, ...(kids.get(s.id) || [])]);
+    const isExpanded = (id) => sessUi.expanded.has(id) || (!sessUi.collapsed.has(id) && (kids.get(id) || []).some((k) => k.id === currentSessionId));
+    const withKids = (arr) => arr.flatMap((s) => (isExpanded(s.id) ? [s, ...(kids.get(s.id) || [])] : [s]));
     sessUi.pinned = sessUi.pinned.filter((id) => !isKid(byId.get(id)));
     const pinnedBlock = withKids(sessUi.pinned.map((id) => byId.get(id)));
     const ordered = [...pinnedBlock, ...withKids(sessions.filter((s) => !pinnedSet.has(s.id) && !isKid(s)))];
@@ -4302,8 +4305,28 @@ async function loadSessions({ force = false } = {}) {
       const del = act('close', 'Delete chat', 'del', async () => {
         await fetch(`/api/sessions/${s.id}`, { method: 'DELETE' });
       });
+      const subKids = kids.get(s.id) || [];
+      let subToggle = null;
+      if (subKids.length) {
+        const exp = isExpanded(s.id);
+        const subRunning = subKids.some((k) => runningSet.has(k.id));
+        subToggle = document.createElement('button');
+        subToggle.type = 'button';
+        subToggle.className = 'sess-sub-toggle' + (subRunning ? ' running' : '');
+        subToggle.setAttribute('aria-expanded', String(exp));
+        const label = exp ? 'Hide sub-agents' : 'Show sub-agents';
+        subToggle.title = label;
+        subToggle.setAttribute('aria-label', label);
+        subToggle.innerHTML = `${icon('chevron-right', 11)}<span>${subKids.length}</span>`;
+        subToggle.onclick = (e) => {
+          e.stopPropagation();
+          if (exp) { sessUi.expanded.delete(s.id); sessUi.collapsed.add(s.id); }
+          else { sessUi.collapsed.delete(s.id); sessUi.expanded.add(s.id); }
+          loadSessions({ force: true });
+        };
+      }
       if (s.subagent) row.append(title, renBtn, del); // follows its main chat: not pinned or dragged on its own
-      else { row.append(title, pinBtn, ...(workspaces.length ? [mvBtn] : []), renBtn, del); attachSessionDrag(row, list); }
+      else { row.append(title, ...(subToggle ? [subToggle] : []), pinBtn, ...(workspaces.length ? [mvBtn] : []), renBtn, del); attachSessionDrag(row, list); }
       list.appendChild(row);
     });
     if (pinnedBlock.length === ordered.length) {
@@ -4784,10 +4807,7 @@ function connectEvents() {
       return;
     }
     if (payload.type === 'proactive_status') {
-      const pill = $('#proactivePill');
-      pill.classList.toggle('active', Boolean(payload.running));
-      if (payload.running && payload.phase) $('#proactivePillText').textContent = payload.phase;
-      else refreshState();
+      if (!payload.running) refreshState();
       return;
     }
 
