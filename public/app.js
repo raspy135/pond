@@ -127,6 +127,9 @@ const prefs = {
   // How a streaming reply appears: "decode" (mosaic -> glyph noise -> text) or "ink" (a soft fade).
   get textAnim() { return localStorage.getItem('pond_text_anim') || 'decode'; },
   set textAnim(v) { localStorage.setItem('pond_text_anim', v); },
+  // The character at the top of the newest reply (public/companion.js): 'sound' (gestures and notes) | 'quiet' (gestures) | 'off'.
+  get companion() { return localStorage.getItem('pond_companion') || 'sound'; },
+  set companion(v) { localStorage.setItem('pond_companion', v); },
 };
 
 const icon = (name, size = 15, cls = '') => (window.flatIcon ? window.flatIcon(name, size, cls) : '');
@@ -1041,6 +1044,11 @@ function setMood(rowOrEl, mood) {
   window.PondMascot.setMood(m, mood);
   row.dataset.mood = mood;
 }
+// The companion is the icosahedron, so it only shows when that is the chosen character.
+function syncCompanion() {
+  const icosa = uiState.avatarMode === 'icosa' || !uiState.avatarMode;
+  window.PondCompanion?.setMode(icosa ? prefs.companion : 'off');
+}
 // Only the newest assistant mascot runs idle animations (blink, sway, float) — keeps CPU low.
 function makeAliveMascot(m) {
   document.querySelectorAll('.pond-mascot.pm-alive').forEach((e) => { if (e !== m) e.classList.remove('pm-alive'); });
@@ -1753,10 +1761,12 @@ function createTurnView({ startedAt = Date.now() } = {}) {
       flushThought();
       workingEl.hidden = false;
       setWorkingLabel(`Working · ${payload.name}…`);
+      if (msgRow.isConnected) window.PondCompanion?.toolStarted(payload.name);
       follow();
     } else if (payload.type === 'token') {
       workingEl.hidden = true;
       if (v.thoughtEl && v.thoughtEl.classList.contains('live')) { flushThought(); markThoughtDone(v.thoughtEl); }
+      if (!v.acc && msgRow.isConnected) window.PondCompanion?.speaking();
       if (v.hadToolSinceText && v.acc && !v.acc.endsWith('\n')) v.acc += '\n\n';
       v.hadToolSinceText = false;
       v.acc += payload.text;
@@ -1769,6 +1779,7 @@ function createTurnView({ startedAt = Date.now() } = {}) {
       if (msgRow.isConnected) {
         if (payload.name === 'ask_user' && payload.result?.asked) { v.asked = true; addChoiceCard(payload.result); }
         else addToolTrace(payload.name, payload.args, payload.result);
+        window.PondCompanion?.toolDone(!payload.result?.error && payload.result?.ok !== false);
       }
       refreshState();
     } else if (payload.type === 'injected') {
@@ -1821,7 +1832,10 @@ function createTurnView({ startedAt = Date.now() } = {}) {
     else if (v.acc) { renderAssistantBody(bubbleBody, v.acc); animateCharts(); autoReadReply(bubbleBody, v.acc); }
     else if (v.asked) { bubbleBody.remove(); if (!v.thoughtEl) msgRow.remove(); } // the question is the card below
     else if (!msgRow.classList.contains('error')) bubbleBody.textContent = '(no response)';
-    setMood(msgRow, msgRow.classList.contains('error') ? 'sad' : stopped ? 'sleepy' : 'happy');
+    const failed = msgRow.classList.contains('error');
+    setMood(msgRow, failed ? 'sad' : stopped ? 'sleepy' : 'happy');
+    // Only a reply that took a while is worth a tune; a quick one gets a nod.
+    if (msgRow.isConnected && !notice) window.PondCompanion?.feel(failed ? 'broke' : stopped ? 'stopped' : Date.now() - startedAt > 20_000 ? 'done' : 'nod');
     if (msgRow.isConnected) scrollToLatest(); // the final render can change height
   };
   return v;
@@ -1989,6 +2003,7 @@ async function sendMessage(text) {
     });
     return;
   }
+  window.PondCompanion?.heard(trimmed);
   const cmd = BUILTIN_COMMANDS.find((c) => trimmed.toLowerCase() === `/${c.name}`);
   if (cmd && !pendingImages.length) {
     closeSlashMenu();
@@ -2085,6 +2100,7 @@ async function refreshState() {
       // re-render avatars when the character changes — and on first load if it isn't the default splash (the chat was drawn before settings arrived)
       if (avatarKey !== appliedAvatarKey && (appliedAvatarKey !== null || s.ui.avatarMode !== 'mascot')) loadConversation({ force: true });
       appliedAvatarKey = avatarKey;
+      syncCompanion();
     }
     modelInputTypes = Array.isArray(s.inputTypes) ? s.inputTypes : ['text'];
     updateAttachUi();
@@ -2133,6 +2149,7 @@ async function refreshState() {
 
     // Sentinel approvals
     latestPendingApprovals = s.pendingApprovals || [];
+    window.PondCompanion?.setAsking(latestPendingApprovals.length > 0);
     const appBtn = $('#approvalsBtn');
     const appBadge = $('#approvalsBadge');
     appBtn.hidden = latestPendingApprovals.length === 0;
@@ -3726,6 +3743,14 @@ async function loadAppearancePanel() {
         el.querySelectorAll('.anim-opt').forEach((x) => x.classList.toggle('primary', x === ab));
         return;
       }
+      const cb = e.target.closest('.companion-opt');
+      if (cb) {
+        prefs.companion = cb.dataset.companion;
+        el.querySelectorAll('.companion-opt').forEach((x) => x.classList.toggle('primary', x === cb));
+        syncCompanion();
+        window.PondCompanion?.feel('nod');
+        return;
+      }
       const eb = e.target.closest('.emoji-opt');
       if (eb) {
         prefs.emoji = eb.dataset.emoji;
@@ -3778,6 +3803,13 @@ async function loadAppearancePanel() {
         <div class="card-meta">${usingImage ? 'Using your image. Color below still sets the send button.' : usingIcosa ? 'A wireframe icosahedron. It turns faster while Pond works. In the Plate look it is drawn in ink; in Classic, in the color below.' : 'The Pond ink splash. Or upload a PNG, JPG, WebP, GIF or SVG, up to 2 MB.'}</div>
       </div>
     </div>
+    ${usingIcosa ? `<div class="section-sub">Companion <span class="card-meta">(this device)</span></div>
+    <div class="btn-group">
+      <button type="button" class="btn sm companion-opt${prefs.companion === 'sound' ? ' primary' : ''}" data-companion="sound">Gestures and sounds</button>
+      <button type="button" class="btn sm companion-opt${prefs.companion === 'quiet' ? ' primary' : ''}" data-companion="quiet">Gestures only</button>
+      <button type="button" class="btn sm companion-opt${prefs.companion === 'off' ? ' primary' : ''}" data-companion="off">Hide</button>
+    </div>
+    <div class="card-meta" style="margin:6px 0 14px">The character at the top of the newest reply. Click it to open or close the thinking. Bring your pointer close and it reaches out a hand.</div>` : ''}
     <div class="section-sub">Color</div>
     <div class="appearance-row">
       <div class="appearance-preview"></div>
@@ -4799,6 +4831,7 @@ function connectEvents() {
         const bodyEl = addMessage('assistant', '', { proactive: true, tag: payload.tag || '', sideProject: payload.sideProject || null });
         renderAssistantBody(bodyEl, payload.text);
         history.push({ role: 'assistant', content: payload.text });
+        window.PondCompanion?.feel(payload.sideProject ? 'made' : payload.tag === 'Insight' ? 'found' : 'news');
       }
       loadSessions();
       refreshState();
@@ -4843,6 +4876,8 @@ function connectEvents() {
     }
 
     if (payload.type === 'approval_required' || payload.type === 'approval_resolved') {
+      if (payload.status === 'approved') window.PondCompanion?.feel('go');
+      else if (payload.status === 'denied') window.PondCompanion?.feel('wont');
       refreshState();
       return;
     }

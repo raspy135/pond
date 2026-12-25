@@ -106,6 +106,8 @@ npm start                   # or start.bat / ./start.sh
 - A built-in **`/dashboard`** skill with a consistent, animated chart style in light and dark.
 - **Image input** for vision models — paste, drop or pick photos.
 - Everything the AI builds is auto-saved, so it can reuse and edit it later.
+- **Big tool results go to a file** — a result over 4,000 characters is saved in `.pond-tool-results` in the file root
+  (kept 14 days) and the model gets its path and a preview, then reads or searches just the part it needs.
 - **Pond Share** — files the AI makes get a `/share/…` link that opens on your phone too, and a link on its own
   line is shown embedded in the message (pages live, images inline, other files as a card).
 - **Pages as apps** — install any page Pond makes (a dashboard, a tide chart…) on your phone or desktop as an app with
@@ -118,6 +120,9 @@ npm start                   # or start.bat / ./start.sh
   [Write your first plugin in 5 minutes →](docs/plugins.md#your-first-plugin-5-minutes)
 - **Personality** — pond (curious little creature), default, casual, concise, playful, or write your own.
 - **Appearance** — a cute ink-slime mascot with moods and color themes, or upload your own avatar.
+- **Companion** — the icosahedron sits at the top of the newest reply. Click it to open the thinking; it unfolds arms and legs
+  to answer you, raises a hand when it needs your OK, and plays a few struck notes. Sounds or all of it can be turned off in
+  Agent Hub → Appearance.
 - **English or Japanese (日本語)** — the installer picks your system language; switch any time in Agent Hub → Appearance.
 
 **Built for local models**
