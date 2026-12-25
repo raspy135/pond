@@ -1,4 +1,4 @@
-// Pond — frontend logic: daily chief-of-staff UI, first-class Browser Notifications, Email Triage, Sentinel Approvals & Agent Hub.
+// Pond — frontend logic: chat UI, first-class Browser Notifications, Email Triage, Sentinel Approvals & Agent Hub.
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
@@ -719,6 +719,26 @@ function markSideProjectCardDiscarded(id) {
   }
 }
 
+// Pond put a booking from an email on the calendar: Undo takes it off again.
+function buildCalendarAddActions(add) {
+  const box = document.createElement('div');
+  box.className = 'sp-msg-actions';
+  const gone = () => { box.innerHTML = '<span class="sp-discarded-label">Taken off the calendar</span>'; };
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'sp-btn danger';
+  btn.textContent = 'Undo';
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const r = await fetch(`/api/calendar/${encodeURIComponent(add.id)}`, { method: 'DELETE' }).catch(() => null);
+    if (r?.ok) gone(); else btn.disabled = false;
+  };
+  box.appendChild(btn);
+  // Taken off earlier, here or on another device
+  fetch('/api/calendar', { cache: 'no-store' }).then((r) => r.json()).then((r) => { if (Array.isArray(r.events) && !r.events.some((e) => e.id === add.id)) gone(); }).catch(() => {});
+  return box;
+}
+
 function buildSideProjectMsgActions(sp) {
   const box = document.createElement('div');
   box.className = 'sp-msg-actions';
@@ -1065,7 +1085,7 @@ function markStopped(bodyEl) {
   row.querySelector('.msg-col')?.appendChild(note);
 }
 
-function addMessage(role, text, { proactive = false, tag = '', sideProject = null } = {}) {
+function addMessage(role, text, { proactive = false, tag = '', sideProject = null, calendarAdd = null } = {}) {
   const row = document.createElement('div');
   row.className = `msg-row ${role}${proactive ? ' slip' : ''}`; // a message Pond sent on its own: drawn as a slip in the Pond look
   if (role === 'assistant') {
@@ -1104,6 +1124,7 @@ function addMessage(role, text, { proactive = false, tag = '', sideProject = nul
   body.dataset.rawText = text || '';
   bubble.appendChild(body);
   if (sideProject && sideProject.id) bubble.appendChild(buildSideProjectMsgActions(sideProject));
+  if (calendarAdd?.id) bubble.appendChild(buildCalendarAddActions(calendarAdd));
   col.appendChild(bubble);
 
   const actions = document.createElement('div');
@@ -3463,6 +3484,7 @@ async function loadHubData() {
   // Email tab
   $('#setEmailEnabled').checked = Boolean(settings.email?.enabled);
   $('#setEmailAutoTriage').checked = settings.email?.autoTriage !== false;
+  $('#setEmailAutoEvents').checked = settings.email?.autoEvents !== false;
   $('#setImapHost').value = settings.email?.imapHost || '';
   $('#setImapPort').value = settings.email?.imapPort || 993;
   $('#setImapUser').value = settings.email?.imapUser || '';
@@ -3685,7 +3707,7 @@ async function loadPersonaPanel() {
   const s = await fetch('/api/settings').then((r) => r.json()).catch(() => ({}));
   const persona = s.persona || { preset: 'default', custom: '', presets: {} };
   const presets = persona.presets || {};
-  const labels = { pond: 'Pond — curious little creature', default: 'Default — warm chief-of-staff', casual: 'Casual — like a friend', concise: 'Concise — straight to the point', playful: 'Playful — fun and upbeat', custom: 'Custom — write your own' };
+  const labels = { pond: 'Pond — curious little creature', default: 'Default — a friend who takes you seriously', casual: 'Casual — like a friend', concise: 'Concise — straight to the point', playful: 'Playful — fun and upbeat', custom: 'Custom — write your own' };
   el.innerHTML = `
     <div class="persona-grid">
       <label>Name<input type="text" data-k="name" maxlength="40" value="${escapeHtml(s.assistantName || 'Pond')}"></label>
@@ -4485,7 +4507,7 @@ async function loadConversation({ force = true, silent = false } = {}) {
           continue;
         }
         history.push({ role: 'assistant', content: m.content || '' });
-        const bodyEl = addMessage('assistant', '', { proactive: !!m.proactive, tag: m.tag || '', sideProject: m.sideProject || null });
+        const bodyEl = addMessage('assistant', '', { proactive: !!m.proactive, tag: m.tag || '', sideProject: m.sideProject || null, calendarAdd: m.calendarAdd || null });
         if (m.ts) bodyEl.closest('.msg-row').dataset.ts = m.ts;
         if (m.reasoning) addThoughtBlock(bodyEl.closest('.bubble'), m.reasoning, { open: false, label: 'Thought' });
         renderAssistantBody(bodyEl, m.content || '', m.chartViews);
@@ -4828,7 +4850,7 @@ function connectEvents() {
     if (payload.type === 'sessions_updated') { loadSessions(); if (payload.sessionId === currentSessionId) loadConversation({ force: false, silent: true }); return; }
     if (payload.type === 'proactive') {
       if (!payload.sessionId || payload.sessionId === currentSessionId) {
-        const bodyEl = addMessage('assistant', '', { proactive: true, tag: payload.tag || '', sideProject: payload.sideProject || null });
+        const bodyEl = addMessage('assistant', '', { proactive: true, tag: payload.tag || '', sideProject: payload.sideProject || null, calendarAdd: payload.calendarAdd || null });
         renderAssistantBody(bodyEl, payload.text);
         history.push({ role: 'assistant', content: payload.text });
         window.PondCompanion?.feel(payload.sideProject ? 'made' : payload.tag === 'Insight' ? 'found' : 'news');
@@ -5709,6 +5731,7 @@ async function saveEmailSettings() {
       email: {
         enabled: $('#setEmailEnabled').checked,
         autoTriage: $('#setEmailAutoTriage').checked,
+        autoEvents: $('#setEmailAutoEvents').checked,
         imapHost: $('#setImapHost').value.trim(),
         imapPort: Number($('#setImapPort').value || 993),
         imapUser: $('#setImapUser').value.trim() || $('#quickEmailAddr').value.trim(),

@@ -342,7 +342,7 @@
             <label class="checkbox-field" title="Temporarily pause scheduled email checks, routines, proactive check-ins, watchers, and idle tasks (e.g. while gaming or using the GPU). Manual chat and reminders keep working."><input type="checkbox" id="setProactiveSuspended" /> Pause background work (email checks, routines, idle tasks)</label>
             <label>Aggressiveness level
               <select id="setAggressiveness">
-                <option value="aggressive">Aggressive (Muse / OpenClaw — proactive tool use, email triage, frequent initiative)</option>
+                <option value="aggressive">Very proactive (uses tools by itself, triages email, speaks up often)</option>
                 <option value="high">High (Recommended — proactive briefings, follow-ups, task work & alerts)</option>
                 <option value="medium">Medium (Balanced check-ins)</option>
                 <option value="low">Low (Only urgent alerts & due reminders)</option>
@@ -608,6 +608,7 @@
             <div class="two-col">
               <label class="checkbox-field"><input type="checkbox" id="setEmailEnabled" /> Auto-monitor inbox in background</label>
               <label class="checkbox-field"><input type="checkbox" id="setEmailAutoTriage" /> AI importance triage & desktop alert</label>
+              <label class="checkbox-field"><input type="checkbox" id="setEmailAutoEvents" /> Put bookings found in email on the calendar</label>
             </div>
 
             <div class="two-col">

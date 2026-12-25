@@ -204,7 +204,7 @@ const mockLlm = http.createServer((req, res) => {
           : /GOAL MET/.test(reply)
             ? JSON.stringify({ verdict: 'done', reason: 'Output shows 3/3.' })
             : JSON.stringify({ verdict: 'continue', reason: 'Run the last step.' });
-      } else if (/Email Intelligence Triage Agent/i.test(sys)) {
+      } else if (/'s email triage\. Analyze/i.test(sys)) {
         content = JSON.stringify({
           important: true,
           urgency: 'critical',

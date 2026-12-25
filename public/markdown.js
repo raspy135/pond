@@ -1,6 +1,6 @@
 // Minimal, safe Markdown renderer for Pond.
 // - Escapes all raw HTML, then applies markdown transforms.
-// - ```html fenced blocks become sandboxed iframes (srcdoc) — Muse-style artifacts.
+// - ```html fenced blocks become sandboxed iframes (srcdoc).
 // - ```threejs fenced blocks become sandboxed 3D viewports (vendored three.js, orbit controls).
 // - Images and links restricted to http(s)/data:image URLs.
 (function () {

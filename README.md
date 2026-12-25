@@ -85,6 +85,8 @@ npm start                   # or start.bat / ./start.sh
 
 **Proactive by default**
 - Watches your email (IMAP, Gmail, Outlook / Microsoft 365) and triages every new message by importance.
+- Puts bookings and tickets it finds in email on your calendar, tells you, and lets you undo it. Invitations and
+  deadlines it only keeps in mind.
 - Searches your **whole mailbox history** (Gmail All Mail, every Microsoft 365 folder) — "list my bills / subscriptions".
 - Tracks your calendar (`.ics` sync), reminders, to-dos and routines, and gives morning / midday / evening briefings.
 - Sends **push notifications** to your phone and desktop — even when the app is closed.

@@ -1,4 +1,4 @@
-// Pond — Advanced, zero-dependency, always-on autonomous personal AI agent server (Muse / Dots / OpenClaw style).
+// Pond — Advanced, zero-dependency, always-on autonomous personal AI agent server.
 import { IN_CONTAINER } from './lib/container.js'; // first: in a container, localhost requests go to the host
 import http from 'node:http';
 import { readFile, rm, writeFile, mkdir } from 'node:fs/promises';
