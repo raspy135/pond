@@ -5,7 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { matchesCron } from '../lib/scheduler.js';
+import { matchesCron, runDueJobs } from '../lib/scheduler.js';
+import { CONFIG, isBackgroundSuspended } from '../lib/config.js';
+import { runEmailMonitor, proactiveTick } from '../lib/proactive.js';
+import { dreamTick } from '../lib/dream.js';
+import { sideProjectTick } from '../lib/side-projects.js';
+import { insightTick } from '../lib/insights.js';
+import { rsiTick } from '../lib/rsi.js';
 import { parseRawEmail, heuristicTriageEmail } from '../lib/email.js';
 import { parseIcsText } from '../lib/calendar.js';
 import { buildStaticSystemPrompt, sliceHistoryCacheFriendly, planTurnCompaction, estimateLlmMsgTokens } from '../lib/llm.js';
@@ -86,6 +92,30 @@ assert.equal(w1[0].content, w2[0].content, 'Chunked history window keeps prefix 
   const m = [{ role: 'system', content: 'sys' }, { role: 'user', content: 'go' }];
   for (let i = 0; i < 12; i++) m.push({ role: 'assistant', content: null, reasoning_content: `think ${i}`, tool_calls: [{ id: `c${i}`, type: 'function', function: { name: 'x', arguments: '{}' } }] }, { role: 'tool', tool_call_id: `c${i}`, content: 'ok' });
   assert.equal(estimateLlmMsgTokens(m[2]) > estimateLlmMsgTokens({ ...m[2], reasoning_content: undefined }), true, 'thinking counts toward the context size (compaction)');
+}
+
+// Background suspension guard tests
+{
+  const prev = CONFIG.proactive.suspended;
+  try {
+    CONFIG.proactive.suspended = true;
+    assert.equal(isBackgroundSuspended(), true);
+    const em = await runEmailMonitor({ sync: false });
+    assert.equal(em?.skipped, true);
+    assert.equal(em?.reason, 'suspended');
+    const pt = await proactiveTick();
+    assert.equal(pt?.spoke, false);
+    assert.equal(pt?.reason, 'suspended');
+    assert.equal(await runDueJobs(), undefined);
+    assert.equal(await dreamTick(), null);
+    const sp = await sideProjectTick();
+    assert.equal(sp?.skipped, true);
+    const ins = await insightTick();
+    assert.equal(ins?.skipped, true);
+    assert.equal(await rsiTick(), null);
+  } finally {
+    CONFIG.proactive.suspended = prev;
+  }
 }
 
 console.log('   Unit tests passed!\n');
@@ -864,6 +894,38 @@ try {
     const actRes = await fetch(`${base}/api/activity`, { method: 'POST' }).then((r) => r.json());
     assert.equal(actRes.ok, true, '/api/activity acknowledges user interaction');
     console.log('   ✓ Side projects API OK');
+  }
+
+  // Background suspend toggle API & UI
+  {
+    const htmlPage = await fetch(`${base}/`).then((r) => r.text());
+    assert.ok(htmlPage.includes('id="suspendBgBtn"'), 'Topbar includes background suspend toggle button');
+    assert.ok(htmlPage.includes('id="setProactiveSuspended"'), 'Proactive settings include suspend checkbox');
+
+    const pauseRes = await fetch(`${base}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ proactive: { suspended: true } }),
+    }).then((r) => r.json());
+    assert.equal(pauseRes.ok, true);
+    assert.equal(pauseRes.settings.proactive.suspended, true);
+
+    const statePaused = await fetch(`${base}/api/state`).then((r) => r.json());
+    assert.equal(statePaused.proactive.suspended, true, '/api/state exposes proactive.suspended=true');
+
+    // Manual email sync still runs when explicitly requested by user
+    const manualSync = await fetch(`${base}/api/emails/sync`, { method: 'POST' }).then((r) => r.json());
+    assert.equal(manualSync.ok, true);
+    assert.notEqual(manualSync.reason, 'suspended', 'Manual /api/emails/sync is not blocked while suspended');
+
+    const resumeRes = await fetch(`${base}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ proactive: { suspended: false } }),
+    }).then((r) => r.json());
+    assert.equal(resumeRes.ok, true);
+    assert.equal(resumeRes.settings.proactive.suspended, false);
+    console.log('   ✓ Background suspend toggle API & UI OK');
   }
 
   // Test Static UI assets served cleanly

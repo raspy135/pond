@@ -135,6 +135,10 @@
             <span data-icon="bell" data-size="17"></span>
             <span class="badge" id="notifBadge" hidden>0</span>
           </button>
+          <button id="suspendBgBtn" class="top-action-btn" type="button" aria-pressed="false" title="Pause background tasks (email checks, routines, proactive)" aria-label="Pause background tasks">
+            <span data-icon="pause" data-size="16"></span>
+            <span id="suspendBgLabel" class="top-action-label" hidden>Paused</span>
+          </button>
           <button id="hubBtn" class="top-action-btn" title="Agent Hub: Proactive, Email, Jobs, Watchers, Sentinel, MCP">
             <span data-icon="sliders" data-size="17"></span>
           </button>
@@ -335,6 +339,7 @@
         <section class="tab-panel active" data-panel="proactive">
           <div class="form-grid">
             <label class="checkbox-field"><input type="checkbox" id="setProactiveEnabled" /> Enable proactive autonomous mode</label>
+            <label class="checkbox-field" title="Temporarily pause scheduled email checks, routines, proactive check-ins, watchers, and idle tasks (e.g. while gaming or using the GPU). Manual chat and reminders keep working."><input type="checkbox" id="setProactiveSuspended" /> Pause background work (email checks, routines, idle tasks)</label>
             <label>Aggressiveness level
               <select id="setAggressiveness">
                 <option value="aggressive">Aggressive (Muse / OpenClaw — proactive tool use, email triage, frequent initiative)</option>

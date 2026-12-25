@@ -32,6 +32,7 @@
     plug: '<path d="M9 3v5m6-5v5M7 8h10v3a5 5 0 0 1-10 0V8Zm5 8v5"/>',
     activity: '<path d="M3 12h4l2.5-7 5 14 2.5-7H21"/>',
     play: '<polygon points="7 5 19 12 7 19 7 5" fill="currentColor" stroke="none"/>',
+    pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/>',
     file: '<path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v4h4"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/>',

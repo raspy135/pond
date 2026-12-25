@@ -5,6 +5,23 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const messagesEl = $('#messages');
 
 // ---------- Routines ----------
+let backgroundSuspended = false;
+function renderSuspendButton(suspended) {
+  backgroundSuspended = Boolean(suspended);
+  const btn = $('#suspendBgBtn');
+  if (!btn) return;
+  btn.classList.toggle('is-suspended', backgroundSuspended);
+  btn.setAttribute('aria-pressed', backgroundSuspended ? 'true' : 'false');
+  btn.title = backgroundSuspended
+    ? 'Background tasks paused (email checks, routines, idle tasks) — click to resume'
+    : 'Pause background tasks (email checks, routines, proactive)';
+  btn.setAttribute('aria-label', backgroundSuspended ? 'Resume background tasks' : 'Pause background tasks');
+  const label = $('#suspendBgLabel');
+  if (label) label.hidden = !backgroundSuspended;
+  const hubCb = $('#setProactiveSuspended');
+  if (hubCb) hubCb.checked = backgroundSuspended;
+}
+
 const pendingJobRuns = new Set(); // clicked ▶, server hasn't reported it running yet
 // Strip under the top bar while routines run — visible on phones too (no sidebar there).
 let runningJobsInfo = []; // [{ id, name, startedAt }]
@@ -2087,11 +2104,20 @@ async function refreshState() {
     if (s.sessionTokens != null) ctxMeter.saved = s.sessionTokens;
     renderContextLine();
 
+    renderSuspendButton(Boolean(s.proactive?.suspended));
     const aggr = (s.proactive?.aggressiveness || 'medium').toUpperCase();
-    $('#proactiveLine').textContent = s.proactive?.enabled
+    const proLine = $('#proactiveLine');
+    proLine.classList.toggle('paused', backgroundSuspended);
+    proLine.textContent = backgroundSuspended
+      ? 'Background paused (email, routines, proactive)'
+      : s.proactive?.enabled
       ? `Proactive ${aggr} · every ${s.proactive.intervalMin}m`
       : 'Proactive off';
-    $('#emailStatusLine').textContent = s.ms365Connected && s.emailConfigured
+    const emLine = $('#emailStatusLine');
+    emLine.classList.toggle('paused', backgroundSuspended && (s.ms365Connected || s.emailConfigured));
+    emLine.textContent = backgroundSuspended && (s.ms365Connected || s.emailConfigured)
+      ? `Email monitor paused · ${s.emailCount || 0} synced`
+      : s.ms365Connected && s.emailConfigured
       ? `Email: M365 (${s.ms365Account || 'on'}) + IMAP · ${s.emailCount || 0}`
       : s.ms365Connected
       ? `Email: M365 (${s.ms365Account || 'connected'}) · ${s.emailCount || 0}`
@@ -2941,9 +2967,13 @@ async function loadEmailDrawer() {
   if (data.lastError) {
     statusEl.innerHTML = `${icon('alert', 14, 'icon-danger')}<span>Sync error: ${escapeHtml(data.lastError.slice(0, 60))}</span>`;
   } else if (data.configured) {
-    statusEl.innerHTML = `${icon('check-circle', 14, 'icon-ok')}<span>${
-      data.lastSyncAt ? `IMAP connected · synced ${new Date(data.lastSyncAt).toLocaleTimeString()}` : 'IMAP connected'
-    }</span>`;
+    statusEl.innerHTML = backgroundSuspended
+      ? `${icon('pause', 14)}<span>${
+        data.lastSyncAt ? `IMAP connected · synced ${new Date(data.lastSyncAt).toLocaleTimeString()} (paused)` : 'IMAP connected (paused)'
+      }</span>`
+      : `${icon('check-circle', 14, 'icon-ok')}<span>${
+        data.lastSyncAt ? `IMAP connected · synced ${new Date(data.lastSyncAt).toLocaleTimeString()}` : 'IMAP connected'
+      }</span>`;
   } else {
     statusEl.innerHTML = `${icon('mail', 14)}<span>IMAP not configured yet (click Configure or Test Email)</span>`;
   }
@@ -3397,6 +3427,7 @@ async function loadHubData() {
 
   // Proactive & Calendar tab
   $('#setProactiveEnabled').checked = Boolean(settings.proactive?.enabled);
+  if ($('#setProactiveSuspended')) $('#setProactiveSuspended').checked = Boolean(settings.proactive?.suspended);
   $('#setAggressiveness').value = settings.proactive?.aggressiveness || 'medium';
   $('#setIntervalMin').value = settings.proactive?.intervalMin || 6;
   $('#setMinGapMin').value = settings.proactive?.minGapMin || 5;
@@ -4735,7 +4766,7 @@ function connectEvents() {
       }
       return;
     }
-    if (payload.type === 'settings_updated') { refreshState(); if (!$('#hubModal').hidden) loadAppearancePanel(); return; }
+    if (payload.type === 'settings_updated') { refreshState(); if (!$('#hubModal').hidden) loadAppearancePanel(); if (!$('#emailDrawer').hidden) loadEmailDrawer(); return; }
     if (payload.type === 'turn_started') {
       if (payload.sessionId === currentSessionId && payload.clientId !== clientId && !attachedTurn) attachToTurn({ requestId: payload.requestId, startedAt: Date.now() });
       loadSessions(); // mark the chat as running
@@ -5139,6 +5170,27 @@ $('#approvalsBtn').addEventListener('click', () => {
 });
 
 $('#hubBtn').addEventListener('click', () => openHub());
+$('#suspendBgBtn').addEventListener('click', async () => {
+  const next = !backgroundSuspended;
+  const btn = $('#suspendBgBtn');
+  btn.disabled = true;
+  try {
+    const resp = await fetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ proactive: { suspended: next } }),
+    });
+    if (!resp.ok) throw new Error('Failed to update');
+    renderSuspendButton(next);
+    showToast(next ? 'Background checks & routines paused' : 'Background checks & routines resumed');
+    refreshState();
+    if (!$('#emailDrawer').hidden) loadEmailDrawer();
+  } catch {
+    showToast('Could not update background pause state');
+  } finally {
+    btn.disabled = false;
+  }
+});
 $('#openHubFooter').addEventListener('click', () => openHub());
 $$('#hubModal .hub-close').forEach((b) => b.addEventListener('click', closeHub));
 $('#hubModal .hub-back').addEventListener('click', () => {
@@ -5367,6 +5419,7 @@ $('#saveProactiveBtn').addEventListener('click', async () => {
       },
       proactive: {
         enabled: $('#setProactiveEnabled').checked,
+        ...($('#setProactiveSuspended') ? { suspended: $('#setProactiveSuspended').checked } : {}),
         aggressiveness: $('#setAggressiveness').value,
         intervalMin: Number($('#setIntervalMin').value || 3),
         minGapMin: Number($('#setMinGapMin').value || 5),

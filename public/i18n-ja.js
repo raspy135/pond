@@ -847,7 +847,20 @@ window.POND_I18N.ja = {
   "Give the workspace a name": "ワークスペースに名前を付けてください",
   "Name the new workspace (its files go in a folder of that name in Pond Share):": "新しいワークスペースの名前（ファイルは Pond Share の同じ名前のフォルダに入ります）：",
   "Rename workspace (the folder keeps its name):": "ワークスペースの名前を変更（フォルダ名はそのままです）：",
-  "Delete the workspace \"{0}\"? Its chats move to Home; its files stay in Pond Share.": "ワークスペース「{0}」を削除しますか？ チャットはホームに移り、ファイルは Pond Share に残ります。"
+  "Delete the workspace \"{0}\"? Its chats move to Home; its files stay in Pond Share.": "ワークスペース「{0}」を削除しますか？ チャットはホームに移り、ファイルは Pond Share に残ります。",
+  "Pause background tasks (email checks, routines, proactive)": "バックグラウンド処理を一時停止（メール確認・ルーティン・プロアクティブ）",
+  "Background tasks paused (email checks, routines, idle tasks) — click to resume": "バックグラウンド処理を一時停止中（メール確認・ルーティン・待機中タスク）— クリックで再開",
+  "Pause background tasks": "バックグラウンド処理を一時停止",
+  "Resume background tasks": "バックグラウンド処理を再開",
+  "Temporarily pause scheduled email checks, routines, proactive check-ins, watchers, and idle tasks (e.g. while gaming or using the GPU). Manual chat and reminders keep working.": "定期メール確認・ルーティン・プロアクティブ確認・ウォッチ・待機中タスクを一時停止します（ゲーム中やGPU使用時など）。手動チャットとリマインダーは引き続き動きます。",
+  "Pause background work (email checks, routines, idle tasks)": "バックグラウンド処理を一時停止（メール確認・ルーティン・待機中タスク）",
+  "Background paused (email, routines, proactive)": "バックグラウンド一時停止中（メール・ルーティン・プロアクティブ）",
+  "Email monitor paused · {0} synced": "メール監視一時停止中 · {0}件同期済み",
+  "IMAP connected (paused)": "IMAP 接続済み（一時停止中）",
+  "IMAP connected · synced {0} (paused)": "IMAP 接続済み · {0} に同期（一時停止中）",
+  "Background checks & routines paused": "メール確認・ルーティンを一時停止しました",
+  "Background checks & routines resumed": "メール確認・ルーティンを再開しました",
+  "Could not update background pause state": "一時停止の状態を更新できませんでした"
  },
  "html": {
   "Only for cloud services. Advanced: <code>$NAME</code> reads it from an environment variable.": "クラウドサービスを使う場合のみ必要です。上級者向け：<code>$NAME</code> と書くと環境変数から読み込みます。",

@@ -41,6 +41,7 @@ import {
   CONFIG,
   isKeyConfigured,
   isEmailConfigured,
+  isBackgroundSuspended,
   loadRuntimeSettings,
   saveRuntimeSettings,
   getPublicSettings,
@@ -113,11 +114,15 @@ import {
   handleWebhookEvent,
   startProactiveLoops,
   stopProactiveLoops,
+  suspendBackgroundWork,
 } from './lib/proactive.js';
 
 // Forward live activity entries to connected UI clients
 onActivity((entry) => broadcast({ type: 'activity', entry }));
-registerSettingsReloadHook(() => startProactiveLoops());
+registerSettingsReloadHook(() => {
+  if (isBackgroundSuspended()) suspendBackgroundWork();
+  startProactiveLoops();
+});
 
 // Active streaming chat AbortControllers keyed by requestId (for explicit Stop button)
 const activeChatControllers = new Map();
@@ -651,8 +656,16 @@ const server = http.createServer(async (req, res) => {
     }
     if ((req.method === 'PATCH' || req.method === 'POST') && pathname === '/api/settings') {
       const patch = await readJsonBody(req);
+      const wasSuspended = isBackgroundSuspended();
       let updated;
       try { updated = await saveRuntimeSettings(patch); } catch (err) { return sendJson(res, 400, { error: String(err.message || err) }); }
+      const nowSuspended = isBackgroundSuspended();
+      if (!wasSuspended && nowSuspended) {
+        suspendBackgroundWork();
+        await logActivity({ kind: 'proactive', title: 'Background work paused', detail: 'Email checks, routines, proactive check-ins, and idle tasks suspended.' }).catch(() => {});
+      } else if (wasSuspended && !nowSuspended) {
+        await logActivity({ kind: 'proactive', title: 'Background work resumed', detail: 'Email checks, routines, proactive check-ins, and idle tasks resumed.' }).catch(() => {});
+      }
       startProactiveLoops();
       broadcast({ type: 'settings_updated', settings: updated });
       return sendJson(res, 200, { ok: true, settings: updated });
@@ -750,13 +763,13 @@ const server = http.createServer(async (req, res) => {
         clientId: body.clientId,
         tenantId: body.tenantId || 'organizations',
         allowSend: body.allowSend !== false,
-        onConnected: () => runEmailMonitor({ sync: true }),
+        onConnected: () => runEmailMonitor({ sync: true, manual: true }),
       });
       return sendJson(res, 200, result);
     }
     if (req.method === 'POST' && pathname === '/api/ms365/sync') {
       const syncRes = await syncMs365Emails({ limit: 15 });
-      const triageRes = await runEmailMonitor({ sync: false });
+      const triageRes = await runEmailMonitor({ sync: false, manual: true });
       return sendJson(res, 200, { ...syncRes, ...triageRes });
     }
     if (req.method === 'POST' && pathname === '/api/ms365/disconnect') {
@@ -795,7 +808,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
     if (req.method === 'POST' && pathname === '/api/emails/sync') {
-      const resSync = await runEmailMonitor({ sync: true });
+      const resSync = await runEmailMonitor({ sync: true, manual: true });
       const store = await getEmailStore();
       return sendJson(res, 200, { ok: !store.lastError, ...resSync, lastError: store.lastError, lastSyncAt: store.lastSyncAt });
     }
@@ -810,7 +823,7 @@ const server = http.createServer(async (req, res) => {
         source: body.source || 'ingest',
       });
       // Immediately run AI triage + proactive alert!
-      const triageRes = await runEmailMonitor({ sync: false });
+      const triageRes = await runEmailMonitor({ sync: false, manual: true });
       return sendJson(res, 200, { ok: true, email: item, triage: triageRes });
     }
     const emailReadMatch = pathname.match(/^\/api\/emails\/([A-Za-z0-9_-]+)$/);
