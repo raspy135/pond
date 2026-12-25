@@ -1180,6 +1180,9 @@ html[data-skin="pond"] .msg-row.slip .proactive-tag {
   display: block; margin-bottom: 8px; font-family: var(--mono); font-variant: normal; text-transform: uppercase;
   font-size: .68rem; letter-spacing: .14em; color: var(--accent);
 }
+/* A slip is a card with padding: the companion sits inside it, in line with the text, not across its edge. */
+html[data-skin="pond"] .msg-row.slip .companion-body { left: -13px; }
+html[data-skin="pond"] .msg-row.slip .companion-side { left: 68px; }
 html[data-skin="pond"] .msg-row.slip .msg-body :is(h1, h2, h3) { font-size: 1.3rem; line-height: 1.25; margin: 2px 0 8px; }
 html[data-skin="pond"] .msg-row.slip .msg-body blockquote { border-left: 2px solid var(--accent); }
 
