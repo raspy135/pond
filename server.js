@@ -106,7 +106,8 @@ import { registerGoalStarter, runGoalCommand, restoreGoals, getGoal } from './li
 import { getPublicSideProjects, sideProjectCommand, noteUserActivity } from './lib/side-projects.js';
 import { loadPlugins, listPlugins, setPluginEnabled, savePluginSettings, reloadPlugins, handlePluginRoute, getPluginUiState, takeFooters, emitEvent } from './lib/plugins.js';
 import { getVapid, saveSubscription, removeSubscription, listSubscriptions, pushToAllDevices } from './lib/push.js';
-import { resolveSessionProfile, buildSystemPrompt, buildChatMessages, prepareSessionChatTurn, saveChatImages, compactSession, estimateSessionTokens, buildLiveContext, streamChat, runAgentTurn } from './lib/llm.js';
+import { answerPoke } from './lib/poke.js';
+import { activeHistory, nowTag, personaText, completeJson, resolveSessionProfile, buildSystemPrompt, buildChatMessages, prepareSessionChatTurn, saveChatImages, compactSession, estimateSessionTokens, buildLiveContext, streamChat, runAgentTurn } from './lib/llm.js';
 import { executeJob, getRunningJobIds, getRunningJobs } from './lib/scheduler.js';
 import {
   proactiveTick,
@@ -1461,6 +1462,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/proactive/check') {
       proactiveTick({ force: true }).catch(() => {});
       return sendJson(res, 200, { ok: true });
+    }
+
+    // The user poked the companion: a short answer for its speech bubble, or nothing (it has lines of its own)
+    if (req.method === 'POST' && pathname === '/api/poke') {
+      noteUserActivity();
+      const body = await readJsonBody(req);
+      const session = (typeof body.sessionId === 'string' && /^[A-Za-z0-9_-]+$/.test(body.sessionId) ? await loadSession(body.sessionId) : null) || (await getActiveSession()).session;
+      if (getRunningTurn(session.id)) return sendJson(res, 200, { answer: null });
+      const answer = await answerPoke({ sessionId: session.id, count: body.count, messages: activeHistory(session.messages), context: await buildLiveContext(), now: nowTag(), persona: personaText() }, completeJson);
+      return sendJson(res, 200, { answer });
     }
 
     // Reminders / Tasks / Memory quick actions

@@ -91,6 +91,8 @@ npm start                   # or start.bat / ./start.sh
 - Tracks your calendar (`.ics` sync), reminders, to-dos and routines, and gives morning / midday / evening briefings.
 - Sends **push notifications** to your phone and desktop — even when the app is closed.
 - Knows when to stay quiet: a do-not-disturb window means no "all clear" check-ins with nothing to act on.
+- **Nightly dream**: while you sleep, Pond reads the day's chats, remembers what matters, joins related memories and settles
+  contradictions. When it can't tell which of two facts is right, it marks them as unconfirmed. You can undo the last dream.
 - **Side projects**: when nobody has used it for a while, Pond looks for genuinely worthwhile ideas it hasn't already answered, puts them through a strict critic, quietly builds the good ones behind the scenes — research and files only, nothing sent or bought, aborting the instant you start using Pond — and brings you the finished work during daytime idle with **Open the session** or **Discard** (removes everything). On by itself only with a local model.
 - **Idle insights**: in spare time Pond quietly reflects across your memory, topic docs, recent chats, recent emails (including orders/receipts) and calendar using read-only tools — and stays completely silent unless a strict judge agrees it found something concrete, verified and genuinely thoughtful (e.g. a price drop on something you bought, or a timely connection to an old wish).
 
@@ -122,7 +124,10 @@ npm start                   # or start.bat / ./start.sh
   [Write your first plugin in 5 minutes →](docs/plugins.md#your-first-plugin-5-minutes)
 - **Personality** — pond (curious little creature), default, casual, concise, playful, or write your own.
 - **Appearance** — a cute ink-slime mascot with moods and color themes, or upload your own avatar.
-- **Companion** — the icosahedron sits at the top of the newest reply. Click it to open the thinking; it unfolds arms and legs
+- **Companion** — the icosahedron sits at the top of the newest reply. It is a toy: press a corner and it pops back
+  with its own note, flick it to spin, hold it to squash it and let go. Poke it a few times and stop, and it answers
+  in its speech bubble from what is going on (one short model call). In a reply it can show a feeling of its own. The
+  word beside it opens the thinking. It unfolds arms and legs
   to answer you, raises a hand when it needs your OK, and plays a few struck notes. Sounds or all of it can be turned off in
   Agent Hub → Appearance.
 - **English or Japanese (日本語)** — the installer picks your system language; switch any time in Agent Hub → Appearance.

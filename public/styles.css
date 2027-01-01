@@ -303,21 +303,22 @@ body {
 .jump-latest[hidden] { display: none; }
 .jump-latest:hover { border-color: var(--pm-body, var(--accent)); }
 
-/* Companion (public/companion.js): sits at the top of the newest reply in place of its small avatar, and is the switch for
-   that reply's thinking (the usual Thought chip is hidden there). */
+/* Companion (public/companion.js): sits at the top of the newest reply in place of its small avatar. The body is a toy to
+   press, flick and squeeze; the word beside it opens that reply's thinking (the usual Thought chip is hidden there). */
 .companion { position: relative; height: 68px; margin: -4px 0 6px; user-select: none; }
 .msg-row:has(.companion) > .avatar { visibility: hidden; }
 .bubble:has(> .companion) { width: 100%; } /* an empty reply would otherwise have no room for the words beside it */
 .bubble:has(> .companion) > .thought-trace > summary { display: none; }
 .companion-body {
   position: absolute; left: -51px; top: 0; width: 68px; height: 68px; padding: 0; border: 0; background: none;
-  color: var(--text); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  color: var(--text); cursor: grab; touch-action: pan-y; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; /* sideways spins it, up and down still scrolls */
 }
+.companion-body:active { cursor: grabbing; }
 .companion-body svg { width: 100%; height: 100%; overflow: visible; display: block; pointer-events: none; }
 .companion-body line { stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .companion-body circle { fill: currentColor; }
-.companion-body circle.spark { fill: #e0a100; }
-html[data-theme="dark"] .companion-body circle.spark { fill: #ffd166; }
+.companion-body circle.spark, .companion-body circle.lit { fill: #e0a100; }
+html[data-theme="dark"] .companion-body circle:is(.spark, .lit) { fill: #ffd166; }
 html[data-look="classic"] .companion-body { color: var(--pm-body); }
 .companion.thinking .companion-body svg { animation: companion-bounce 1.4s ease-in-out infinite; transform-origin: 50% 98%; }
 @keyframes companion-bounce { 0%, 100% { transform: none; } 25% { transform: scale(1.08, .92) translateY(2px); } 50% { transform: scale(.94, 1.07) translateY(-4px); } 75% { transform: scale(1.04, .97); } }
@@ -329,6 +330,7 @@ html[data-look="classic"] .companion-body { color: var(--pm-body); }
   font-size: .84rem; line-height: 1.4; visibility: hidden;
 }
 .companion-say.on { visibility: visible; }
+.companion-say.long { white-space: normal; max-width: 22em; }
 .companion-row { display: flex; align-items: center; gap: 10px; min-height: 22px; }
 .companion-think {
   display: inline-flex; align-items: center; gap: 5px; padding: 3px 2px; border: 0; background: none; font: inherit;

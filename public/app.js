@@ -1068,6 +1068,11 @@ function setMood(rowOrEl, mood) {
 function syncCompanion() {
   const icosa = uiState.avatarMode === 'icosa' || !uiState.avatarMode;
   window.PondCompanion?.setMode(icosa ? prefs.companion : 'off');
+  // A run of pokes goes to the engine, which answers in the speech bubble.
+  if (window.PondCompanion) window.PondCompanion.onPoke = async (count) => {
+    const r = await fetch('/api/poke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ count, sessionId: currentSessionId }) });
+    return r.ok ? (await r.json()).answer : null;
+  };
 }
 // Only the newest assistant mascot runs idle animations (blink, sway, float) — keeps CPU low.
 function makeAliveMascot(m) {
@@ -1781,8 +1786,8 @@ function createTurnView({ startedAt = Date.now() } = {}) {
     } else if (payload.type === 'tool_start') {
       flushThought();
       workingEl.hidden = false;
-      setWorkingLabel(`Working · ${payload.name}…`);
-      if (msgRow.isConnected) window.PondCompanion?.toolStarted(payload.name);
+      if (payload.name !== 'react') setWorkingLabel(`Working · ${payload.name}…`);
+      if (msgRow.isConnected && payload.name !== 'react') window.PondCompanion?.toolStarted(payload.name);
       follow();
     } else if (payload.type === 'token') {
       workingEl.hidden = true;
@@ -1799,8 +1804,9 @@ function createTurnView({ startedAt = Date.now() } = {}) {
       setWorkingLabel('Thinking…');
       if (msgRow.isConnected) {
         if (payload.name === 'ask_user' && payload.result?.asked) { v.asked = true; addChoiceCard(payload.result); }
+        else if (payload.name === 'react') window.PondCompanion?.react(payload.result?.feeling, payload.result?.say);
         else addToolTrace(payload.name, payload.args, payload.result);
-        window.PondCompanion?.toolDone(!payload.result?.error && payload.result?.ok !== false);
+        if (payload.name !== 'react') window.PondCompanion?.toolDone(!payload.result?.error && payload.result?.ok !== false);
       }
       refreshState();
     } else if (payload.type === 'injected') {
@@ -2637,6 +2643,9 @@ function renderMemoryOverview() {
     card.className = 'dream-card' + (last.ok ? '' : ' failed');
     const st = last.stats || {};
     const bits = last.ok && !last.skipped ? [st.chats != null && `${st.chats} chats read`, st.facts != null && `${st.facts} new facts`, st.coreBefore != null && `core ${st.coreBefore} → ${st.coreAfter}`, st.docsWritten && `${st.docsWritten} docs updated`].filter(Boolean) : [];
+    if (last.ok && st.docsJoined) bits.push(`${st.docsJoined} docs joined into others`);
+    if (last.ok && st.conflicts) bits.push(`${st.conflicts} contradictions settled or marked`);
+    if (last.ok && st.unread) bits.push(`${st.unread} chats left for the next dream`);
     card.innerHTML = `<div class="dream-card-head">${icon('moon', 13)}<span></span></div><div class="dream-card-text"></div>${bits.length ? '<div class="dream-card-stats"></div>' : ''}`;
     card.querySelector('.dream-card-head span').textContent = `${last.reason === 'manual' ? 'Dream' : 'Nightly dream'} · ${dreamWhen(last.at)}${last.undone ? ' · undone' : ''}`;
     card.querySelector('.dream-card-text').textContent = last.summary;
@@ -4492,7 +4501,7 @@ async function loadConversation({ force = true, silent = false } = {}) {
         let parsedRes = m.content;
         try { parsedRes = JSON.parse(m.content); } catch { /* raw string */ }
         if (m.name === 'ask_user' && parsedRes?.asked) addChoiceCard(parsedRes, { answered: lastUserAt > idx });
-        else addToolTrace(m.name || 'tool', m.args || {}, parsedRes);
+        else if (m.name !== 'react') addToolTrace(m.name || 'tool', m.args || {}, parsedRes); // a gesture is over once made
         continue;
       }
       if (m.role === 'assistant') {

@@ -1,5 +1,5 @@
 // Pond's companion — the icosahedron, big enough to have manners. It sits at the top of the newest reply, where the
-// thinking is: click it to open or close the thinking. It answers with gestures, a few struck notes and very few words.
+// thinking is; the word beside it opens the thinking, and the body itself is a toy (see Hands on). It answers with gestures, a few struck notes and very few words.
 // How it moves: limbs are faces pushed out as two rigid links with a joint; poses are driven at a constant speed and stop
 // dead, like a machine. The corners of the body are small weights on springs that follow, so it gives a little when it
 // starts, stops or lands — but edges stay straight and faces flat, and edges under strain flush. No face on purpose:
@@ -37,9 +37,21 @@
     broke: { pose: 'broke', ms: 4200, notes: [[0, 440], [0.18, 415], [0.36, 330]], say: 'That broke. Try once more?' },
     stopped: { pose: 'nod', ms: 900, say: 'Okay. Stopped.' },
     back: { pose: 'wave', ms: 3200, notes: [[0, 392], [0.1, 523], [0.2, 659], [0.36, 523], [0.46, 659], [0.56, 784]], say: 'You’re back. You’re back!' },
-    pop: { pose: 'jig', ms: 2600, notes: [[0, 330], [0.08, 392], [0.16, 494], [0.24, 587]] }, // you poked it
     open: { pose: 'show', ms: 1500, notes: [[0, 494], [0.08, 740]] }, // the thinking opens below it
     shut: { pose: 'nod', ms: 700, notes: [[0, 740], [0.08, 494]] },
+    dizzy: { pose: 'dizzy', ms: 2200, notes: [[0, 330], [0.5, 330]], say: 'Everything’s spinning…' }, // you spun it hard
+    twelve: { pose: 'found', ms: 2600, notes: [[0, 523], [0.08, 659], [0.16, 784], [0.24, 1047], [0.36, 1319], [0.36, 1047]], say: 'All twelve! Again!' }, // every corner pressed
+    // what it can show when the engine asks for it (the react tool, or the answer to a poke); the words come with the call
+    joy: { pose: 'jig', ms: 2600, notes: [[0, 523], [0.1, 659], [0.2, 784], [0.32, 1047]] },
+    laugh: { pose: 'laugh', ms: 1700, notes: [[0, 784], [0.13, 659], [0.26, 784], [0.39, 659], [0.52, 784]] },
+    wow: { pose: 'found', ms: 2200, notes: [[0, 440], [0.12, 880]] },
+    proud: { pose: 'proud', ms: 3000, notes: [[0, 392], [0.14, 523], [0.28, 659]] },
+    shy: { pose: 'shy', ms: 2600, notes: [[0, 659], [0.16, 587]] },
+    curious: { pose: 'curious', ms: 2400, notes: [[0, 494], [0.14, 698]] },
+    wave: { pose: 'wave', ms: 2600, notes: [[0, 523], [0.12, 659]] },
+    yes: { pose: 'nod', ms: 1000, notes: [[0, 494], [0.1, 659]] },
+    no: { pose: 'no', ms: 1100, notes: [[0, 494], [0.14, 392]] },
+    sad: { pose: 'sad', ms: 3600, notes: [[0, 440], [0.24, 392]] },
     // accents while it works, short and silent: they ride on top of the spinning (see accent)
     look: { pose: 'look', ms: 800 }, // a tool goes out to fetch something
     make: { pose: 'make', ms: 1000 }, // a tool builds or runs something
@@ -67,6 +79,12 @@
     get(k) { try { return Number(localStorage.getItem(k)) || 0; } catch { return 0; } },
     set(k, v) { try { localStorage.setItem(k, String(v)); } catch { /* storage blocked */ } },
   };
+  // Pressed again and again, it talks back: one short word a press, getting further into it. A run picks one of these.
+  const BACKTALK = [
+    ['Hm?', 'What?', 'Hey.', 'That tickles.', 'Okay, okay.', 'Hey!', 'You’re enjoying this.', 'Me too.'],
+    ['Oh!', 'You again.', 'Yes?', 'I’m here.', 'Still here.', 'Boop.', 'Boop back.', 'One more?'],
+    ['Mm?', 'Not there.', 'There.', 'Bit left.', 'Yes, that one.', 'Ahh.', 'Don’t stop.', 'Okay, stop. No, don’t.'],
+  ];
   const sec = () => performance.now() / 1000;
   const tr = (s) => (window.t ? window.t(s) : s);
 
@@ -79,13 +97,19 @@
 
   // ---------- Sound: struck stone and metal, short and dry ----------
   let ac = null;
-  function strike(notes, loud = 1) {
-    if (mode !== 'sound' || !notes || document.hidden) return;
+  function audible() {
+    if (mode !== 'sound' || document.hidden) return false;
     try {
-      if (localStorage.getItem('pond_sound') === 'false' || localStorage.getItem('pond_mute') === 'true') return;
-      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return; // browsers block sound before the first click
+      if (localStorage.getItem('pond_sound') === 'false' || localStorage.getItem('pond_mute') === 'true') return false;
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return false; // browsers block sound before the first click
       ac = ac || new (window.AudioContext || window.webkitAudioContext)();
       ac.resume();
+      return true;
+    } catch { return false; }
+  }
+  function strike(notes, loud = 1) {
+    if (!notes || !audible()) return;
+    try {
       for (const [at, f] of notes) for (const [mul, vol, len] of [[1, 0.07, 0.26], [2.76, 0.022, 0.11], [5.4, 0.012, 0.04]]) { // a struck bar's overtones
         const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + 0.01 + at;
         o.frequency.value = Math.min(12000, f * mul);
@@ -97,11 +121,26 @@
       }
     } catch { /* no audio here */ }
   }
+  // A ratchet tooth: a dry tick without a pitch, so a spin that slows down gets sparser and quieter but never slides down.
+  let tickBuf = null;
+  function tick(loud) {
+    if (!audible()) return;
+    try {
+      if (!tickBuf) {
+        const n = Math.round(ac.sampleRate * 0.012), d = (tickBuf = ac.createBuffer(1, n, ac.sampleRate)).getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.14));
+      }
+      const b = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      b.buffer = tickBuf; f.type = 'bandpass'; f.frequency.value = 2900; f.Q.value = 0.9; g.gain.value = loud;
+      b.connect(f).connect(g).connect(ac.destination); b.start();
+    } catch { /* no audio here */ }
+  }
   const clack = () => { if (act && act.loud) strike([[0, 1650 + Math.random() * 250]], 0.16); }; // a joint locking
 
-  function say(text, ms = 3600) {
+  function say(text, ms = 3600, asIs = false) { // asIs: the engine's own words, already in your language
     clearTimeout(sayTimer);
-    sayEl.textContent = tr(text);
+    sayEl.textContent = asIs ? String(text) : tr(text);
+    sayEl.classList.toggle('long', asIs);
     sayEl.classList.add('on');
     sayTimer = setTimeout(() => sayEl.classList.remove('on'), ms);
   }
@@ -112,10 +151,30 @@
     if (!f || !live()) return;
     const now = sec();
     if (act && act.name === name && now - act.at < 1) return;
+    if (act?.kept && now < act.until && (name === 'nod' || name === 'done')) return;
     act = { name, pose: f.pose, at: now, until: now + f.ms / 1000, loud: Boolean(f.notes) };
     strike(f.notes);
     if (f.say) say(f.say);
     wake();
+  }
+  // The engine shows a feeling. It holds until it has played out, even if the reply ends meanwhile.
+  function react(name, text) {
+    const key = name === 'nod' ? 'yes' : name;
+    if (!Object.hasOwn(FEELINGS, key) || !live()) return;
+    feel(key);
+    if (act) act.kept = true;
+    if (text) say(text, Math.max(3200, 1800 + String(text).length * 120), true);
+  }
+  // You stopped after a few pokes: the engine gets to answer, and if it has nothing, a line of its own.
+  let asked = 0;
+  async function poked(count) {
+    const mine = ++asked, own = () => { say('Done already?', 2200); feel('tilt'); };
+    if (typeof api.onPoke !== 'function') { own(); return; }
+    say('Hmm…', 45_000); feel('tilt');
+    let a = null;
+    try { a = await api.onPoke(count); } catch { /* offline */ }
+    if (mine !== asked || toy.grab || working || sec() - toy.at < 1) { if (sayEl.textContent === tr('Hmm…')) sayEl.classList.remove('on'); return; } // you moved on
+    if (a?.say) react(a.feeling, a.say); else own();
   }
   function setAsking(on) {
     if (asking === Boolean(on)) return;
@@ -136,7 +195,7 @@
   const ACCENTS = new Set(['look', 'make', 'recall', 'got', 'oops', 'words']), accentAt = {};
   function accent(name) {
     const now = sec();
-    if (STILL || asking || (act && now < act.until && !ACCENTS.has(act.name)) || now - (accentAt[name] ?? -9) < (name === 'oops' ? 1 : 2.5)) return;
+    if (STILL || asking || (act && now < act.until && !ACCENTS.has(act.name)) || !toy.over || now - (accentAt[name] ?? -9) < (name === 'oops' ? 1 : 2.5)) return;
     accentAt[name] = now;
     feel(name);
   }
@@ -152,9 +211,137 @@
     say(night ? '…mm.' : n > 1 && HELLO_AT.includes(n) ? 'Our hello got longer.' : 'Tap.', 1600);
   }
 
+  // ---------- Hands on ----------
+  // Press a corner and it dents and pops back with its own note; flick it and it spins, clicking over its notches until
+  // one catches; hold it and it squashes, let go and it jumps. Pressed corners stay lit until you have found all twelve.
+  const NOTES = [262, 294, 330, 392, 440, 523, 587, 659, 784, 880, 1047, 1175], LIT_FOR = 25;
+  const toy = { grab: null, corner: -1, dentTill: 0, at: -1e9, run: 0, talk: 0, twirl: 0, peak: 0, tip: 0, tipV: 0, air: 0, airV: 0, squash: 0, notch: 0, tickAt: 0, lit: new Set(), touch: false, over: true };
+  const tumbling = () => Boolean(toy.grab?.drag || toy.twirl || toy.tip || toy.tipV);
+  const handled = (now) => Boolean(toy.grab || toy.air > 0 || toy.airV || toy.squash > 0 || now - toy.at < 1.3);
+  const buzz = (ms) => { if (toy.touch) try { navigator.vibrate?.(ms); } catch { /* not on this device */ } };
+  function press(corner) {
+    const now = sec();
+    if (now - toy.at > 2.2) { toy.run = 0; toy.talk = Math.floor(Math.random() * BACKTALK.length); }
+    if (now - toy.at > LIT_FOR) toy.lit.clear();
+    asked += 1; // an answer still on its way is stale now
+    toy.corner = corner; toy.at = now; toy.dentTill = now + 0.09; toy.over = false; toy.run += 1;
+    if (act && !asking) act = null; // whatever it was doing, you have its attention
+    strike([[0, NOTES[corner]]], 0.9);
+    buzz(12);
+    toy.lit.add(corner);
+    if (toy.lit.size === V.length) { toy.lit.clear(); toy.over = true; setTimeout(() => feel('twelve'), 160); } else {
+      const lines = BACKTALK[toy.talk], n = toy.run - 1;
+      if (night) say('…five more minutes.', 2200);
+      else if (n < lines.length) say(lines[n], 1500);
+      else if (n % 6 === 0) say(lines[lines.length - 1], 1500);
+    }
+    if (STILL) feel('nod');
+    wake();
+  }
+  // The corner under the finger: the nearest one on the side that faces you.
+  function cornerAt(x, y) {
+    let best = 0, near = 1e9;
+    Q.forEach((q, i) => { const d = q ? Math.hypot(q[0] - x, q[1] - y) + (depth[i] < -0.15 ? 60 : 0) : 1e9; if (d < near) { near = d; best = i; } });
+    return best;
+  }
+  const inBox = (e) => { const b = btn.getBoundingClientRect(), u = b.width / 100 || 1; return [(e.clientX - b.left - b.width / 2) / u, (e.clientY - b.top - b.height / 2) / u]; };
+  function grabbed(e) {
+    if (e.button || toy.grab) return;
+    const [x, y] = inBox(e), now = sec();
+    toy.touch = e.pointerType === 'touch';
+    try { btn.setPointerCapture(e.pointerId); } catch { /* already gone */ }
+    toy.caught = Math.abs(toy.twirl) > 2; toy.twirl = 0; toy.tipV = 0; // a finger on a spinning toy stops it
+    toy.grab = { id: e.pointerId, x, y, x0: x, y0: y, at: now, moved: now, vx: 0, vy: 0, drag: false };
+    if (toy.caught) { toy.at = now; clack(); buzz(8); wake(); } else press(cornerAt(x, y));
+  }
+  function dragged(e) {
+    const g = toy.grab;
+    if (!g || e.pointerId !== g.id || STILL) return;
+    const [x, y] = inBox(e), now = sec();
+    if (!g.drag) {
+      if (Math.hypot(x - g.x0, y - g.y0) < 9) return;
+      g.drag = true; toy.squash = 0; toy.dentTill = 0; toy.peak = 0; g.x = x; g.y = y; g.moved = now;
+      if (act && !asking) act = null;
+      return;
+    }
+    const dx = (x - g.x) / R, dy = (y - g.y) / R, dt = Math.max(0.004, now - g.moved);
+    yaw += dx; yawGoal = yaw; toy.tip += dy; // it rolls under the finger
+    g.vx += (dx / dt - g.vx) * 0.5; g.vy += (dy / dt - g.vy) * 0.5;
+    g.x = x; g.y = y; g.moved = now; toy.at = now;
+    wake();
+  }
+  function released(e, dropped) {
+    const g = toy.grab, now = sec();
+    if (!g || e.pointerId !== g.id) return;
+    toy.grab = null; toy.at = now;
+    const cap = (v) => Math.max(-30, Math.min(30, v));
+    if (g.drag) {
+      const thrown = !dropped && now - g.moved < 0.09;
+      toy.twirl = thrown ? cap(g.vx * 1.25) : 0.01; toy.tipV = thrown ? cap(g.vy) : 0; toy.peak = Math.abs(toy.twirl);
+      if (toy.peak > 14) say('Wheee.', 1400);
+    } else if (toy.squash > 0.15 && !dropped) {
+      toy.airV = 130 + 210 * toy.squash; boing(toy.squash); buzz(18);
+      if (toy.squash > 0.5) say('Boing.', 1300);
+      toy.squash = 0;
+    } else { toy.squash = 0; if (!toy.caught && !dropped && !STILL) toy.airV = 75; }
+    wake();
+  }
+  // A spring let go: one low knock with its octave. No slide, no wobble.
+  const boing = (k) => strike([[0, 196], [0.012, 392]], 0.7 + 0.5 * k);
+  // One small step of its physics.
+  function play(now, dt, thinking) {
+    const g = toy.grab;
+    if (g && !g.drag && now - g.at > 0.22) { // held: it gives, then trembles at the bottom
+      if (!toy.squash && !toy.caught) say('Mmmph.', 1600);
+      toy.squash = Math.min(1, toy.squash + dt / 0.75); toy.at = now;
+    }
+    if (toy.air > 0 || toy.airV) {
+      toy.air += toy.airV * dt; toy.airV -= 950 * dt;
+      if (toy.air <= 0) {
+        const hit = -toy.airV;
+        toy.air = 0; toy.airV = hit > 130 ? hit * 0.36 : 0;
+        for (const w of Q) if (w) { w[2] += (w[0] - x_()) * hit * 0.012; w[3] += (w[1] < FLOOR - 24 ? 0.9 : 0.1) * hit; } // the top comes down on the bottom
+        if (hit > 90) { strike([[0, 262]], Math.min(0.5, hit / 700)); buzz(6); }
+      }
+    }
+    if (!(g && g.drag)) {
+      if (toy.twirl) {
+        yaw += toy.twirl * dt; yawGoal = yaw;
+        toy.twirl *= Math.exp(-dt * 0.95);
+        if (Math.abs(toy.twirl) < 1.6) { // too slow to get over the next notch: it catches
+          if (!thinking) yawGoal = Math[toy.peak < 1.6 ? 'round' : toy.twirl > 0 ? 'ceil' : 'floor'](yaw / CLICK) * CLICK;
+          toy.twirl = 0;
+          if (toy.peak > 14 && !working && !asking) { toy.over = true; feel('dizzy'); }
+        }
+      }
+      if (toy.tip || toy.tipV) { // tipped over, it rights itself — the long way round if you threw it hard
+        const home = Math.round(toy.tip / (2 * Math.PI)) * 2 * Math.PI;
+        if (Math.abs(toy.tipV) > 7) toy.tipV *= Math.exp(-dt * 0.95); else toy.tipV += ((home - toy.tip) * 70 - toy.tipV * 7) * dt;
+        toy.tip += toy.tipV * dt;
+        if (Math.abs(toy.tipV) < 0.15 && Math.abs(toy.tip - home) < 0.01) toy.tip = toy.tipV = 0;
+      }
+    }
+    const notch = Math.floor(yaw / CLICK) + Math.floor(toy.tip / CLICK);
+    if (notch !== toy.notch) {
+      toy.notch = notch;
+      if (tumbling() && now - toy.tickAt > 0.032) { // a ratchet: louder the faster it goes
+        toy.tickAt = now;
+        const v = Math.min(30, Math.max(Math.abs(toy.twirl), Math.abs(toy.tipV)));
+        tick(0.1 + v * 0.006);
+        if (v < 12) buzz(4);
+      }
+    }
+    if (!toy.over && !g && now - toy.at > 1.4 && !tumbling()) { // you stopped
+      toy.over = true;
+      if (toy.run >= 3 && !working && !asking) poked(toy.run);
+    }
+  }
+  const x_ = () => S.x || 0;
+
   // ---------- Motion ----------
   const S = {};
   const Q = V.map(() => null); // the corners as weights: [x, y, vx, vy]
+  const depth = V.map(() => 0); // how far each faces you, -1 to 1
   // A servo: goes to its target at a constant speed, then stops dead.
   function servo(k, target, dt, rate) {
     const v = k in S ? S[k] : target, d = target - v;
@@ -192,6 +379,14 @@
       p.legs = feet();
       p.x = 16 * (t < 0.7 ? 0 : t < 1.9 ? (t - 0.7) / 1.2 : t < 2.7 ? 1 : t < 3.9 ? 1 - (t - 2.7) / 1.2 : 0);
       p.gait = (t > 0.7 && t < 2) || (t > 2.7 && t < 4);
+    }
+    if (pose === 'laugh') { p.hop = t < 1.2 ? 7 * Math.abs(Math.sin(t * 13)) : 0; p.roll = t < 1.2 ? (step(t, 8) ? 0.12 : -0.12) : 0; }
+    if (pose === 'shy') { p.roll = -0.3; p.tilt = 0.95; p.up = REST; p.arms = [[-20, -2], [20, -2]]; } // hides behind its hands
+    if (pose === 'curious') { p.legs = feet(); p.up = 9; p.roll = t < 1.2 ? 0.34 : -0.3; }
+    if (pose === 'no') p.roll = t < 0.8 ? (step(t, 7) ? 0.3 : -0.3) : 0;
+    if (pose === 'sad') { p.tilt = 0.95; p.roll = 0.16; p.dim = 0.55; }
+    if (pose === 'dizzy') { // staggers on wide legs
+      p.legs = [[-36, FLOOR], [2, FLOOR], [36, FLOOR]]; p.up = 3; p.x = 7 * Math.sin(t * 7) * Math.max(0, 1 - t / 2); p.roll = 0.34 * Math.sin(t * 7 + 0.8) * Math.max(0, 1 - t / 2);
     }
     if (pose === 'broke') { // legs give way
       p.legs = [[-45, FLOOR], [10, FLOOR + 1], [45, FLOOR]];
@@ -256,6 +451,10 @@
 
   function frame(now, dt) {
     const pose = currentPose(now), t = act && now < act.until ? now - act.at : 0, p = posture(pose, t, now);
+    play(now, dt, working && !asking);
+    const held = handled(now), loose = tumbling();
+    if (loose || toy.squash > 0 || toy.air > 6) { p.legs = null; p.arms = [null, null]; p.gait = false; p.turn = 1e9; } // limbs in while it is being thrown about
+    p.hop += toy.air;
     // Legs first, then the body rises; on the way back the body sits down before the legs fold in.
     const legs = limbs.slice(0, 3), planted = legs.every((l) => l.out === 1), up = 'up' in S ? S.up : REST;
     const y0 = servo('up', p.legs && planted ? p.up : REST, dt, 95), x0 = servo('x', p.x, dt, 60);
@@ -263,9 +462,9 @@
     if (turning && now - clickedAt > p.turn) { clickedAt = now; yawGoal += CLICK; }
     const thinking = pose === 'think' || (working && ACCENTS.has(pose)), fast = pose === 'think' || pose === 'got' || pose === 'words'; // an arm needs it to slow down
     if (thinking !== root.classList.contains('thinking')) root.classList.toggle('thinking', thinking);
-    spin += ((thinking && !STILL ? (fast ? 2.9 : 0.5) : 0) - spin) * Math.min(1, dt * (p.legs || (thinking && !fast) ? 14 : 4.5)); // eases in and out of the spin
+    spin += ((thinking && !STILL && !toy.grab ? (fast ? 2.9 : 0.5) : 0) - spin) * Math.min(1, dt * (p.legs || (thinking && !fast) ? 14 : 4.5)); // eases in and out of the spin
     if (spin > 0.05) { yaw += spin * dt; yawGoal = yaw; } else yaw += Math.max(-7 * dt, Math.min(7 * dt, yawGoal - yaw));
-    const ro = servo('roll', p.roll, dt, 3.4), ti = servo('tilt', p.tilt, dt, 4.5), dm = servo('dim', p.dim, dt, 2);
+    const ro = servo('roll', p.roll, dt, 3.4), ti = servo('tilt', p.tilt, dt, 4.5) + toy.tip, dm = servo('dim', p.dim, dt, 2);
 
     // Where the corners belong: turn, tip and roll.
     const T = V.map(([x, y, z]) => {
@@ -273,23 +472,34 @@
       const y2 = y * Math.cos(ti) - z1 * Math.sin(ti), z2 = y * Math.sin(ti) + z1 * Math.cos(ti);
       return [x0 + (x1 * Math.cos(ro) + y2 * Math.sin(ro)) * R, -y0 - p.hop + (x1 * Math.sin(ro) - y2 * Math.cos(ro)) * R, z2];
     });
+    const dent = servo('dent', now < toy.dentTill || (toy.grab && !toy.grab.drag && !toy.caught) ? 1 : 0, dt, 22);
+    if (dent > 0 && toy.corner >= 0) T.forEach((q, i) => { // the pressed corner goes in, the ones around it give a little, the rest bulge
+      const k = 1 - dent * (i === toy.corner ? 0.62 : NEXT[toy.corner].includes(i) ? 0.12 : -0.07);
+      q[0] = x0 + (q[0] - x0) * k; q[1] = -y0 - p.hop + (q[1] + y0 + p.hop) * k;
+    });
+    if (toy.squash > 0) { // pressed flat against the floor
+      const k = toy.squash * (2 - toy.squash), shake = toy.squash === 1 ? (step(now, 30) ? 0.7 : -0.7) : 0;
+      T.forEach((q) => { q[0] = x0 + (q[0] - x0) * (1 + 0.24 * k) + shake; q[1] = FLOOR - (FLOOR - q[1]) * (1 - 0.46 * k); });
+    }
 
     // Where they are: each is pulled to its place by a spring, never far enough to lose the shape, and stops at the floor.
     const P = T.map((q, i) => {
       const w = Q[i] || (Q[i] = [q[0], q[1], 0, 0]);
       for (const a of [0, 1]) {
-        if (pose === 'think') { w[a] += (q[a] - w[a]) * Math.min(1, dt * 90); w[2 + a] = 0; continue; } // a steady spin, without the springs trailing behind
-        w[2 + a] += ((q[a] - w[a]) * 520 - w[2 + a] * 17) * dt;
+        if (pose === 'think' && !held) { w[a] += (q[a] - w[a]) * Math.min(1, dt * 90); w[2 + a] = 0; continue; } // a steady spin, without the springs trailing behind
+        w[2 + a] += ((q[a] - w[a]) * (held ? 1000 : 520) - w[2 + a] * (held ? 9 : 17)) * dt; // in your hands it is springier
         w[a] += w[2 + a] * dt;
       }
       const ox = w[0] - q[0], oy = w[1] - q[1], o = Math.hypot(ox, oy);
-      if (o > 8) { w[0] = q[0] + (ox / o) * 8; w[1] = q[1] + (oy / o) * 8; }
+      const give = held ? 15 : 8;
+      if (o > give) { w[0] = q[0] + (ox / o) * give; w[1] = q[1] + (oy / o) * give; }
       if (w[1] > FLOOR) { w[1] = FLOOR; w[3] = Math.min(0, w[3]); }
+      depth[i] = q[2];
       return [w[0], w[1], q[2]];
     });
 
     // Reaching out: an arm unfolds toward your pointer when it comes close.
-    const cy = -y0 - p.hop, near = ptr && !p.legs ? Math.hypot(ptr[0] - x0, ptr[1] - cy) : 1e9, hand = near > 34 && near < 66 ? (ptr[0] < x0 ? 0 : 1) : -1;
+    const cy = -y0 - p.hop, near = ptr && !p.legs && !held && !loose ? Math.hypot(ptr[0] - x0, ptr[1] - cy) : 1e9, hand = near > 34 && near < 66 ? (ptr[0] < x0 ? 0 : 1) : -1;
     if (hand >= 0) p.arms[hand] = ptr;
 
     const front = (z) => Math.max(0, Math.min(1, (z + 1) / 2));
@@ -300,11 +510,13 @@
       l.setAttribute('stroke-opacity', ((0.24 + 0.76 * z) * dm).toFixed(2));
       l.setAttribute('stroke-width', (0.7 + 1 * z).toFixed(2));
       const strain = Math.abs(Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]) - Math.hypot(T[i][0] - T[j][0], T[i][1] - T[j][1]));
-      flush(l, strain < 0.8 || pose === 'think' ? 0 : strain / 4);
+      flush(l, strain < 0.8 || (pose === 'think' && !held) ? 0 : strain / 4);
     });
+    if (toy.lit.size && now - toy.at > LIT_FOR) toy.lit.clear();
     P.forEach((q, i) => {
-      const z = front(q[2]), c = dots[i];
-      c.setAttribute('cx', q[0].toFixed(2)); c.setAttribute('cy', q[1].toFixed(2)); c.setAttribute('r', (1.3 + 1.6 * z).toFixed(2));
+      const z = front(q[2]), c = dots[i], lit = toy.lit.has(i);
+      if (c._lit !== lit) { c._lit = lit; c.classList.toggle('lit', lit); }
+      c.setAttribute('cx', q[0].toFixed(2)); c.setAttribute('cy', q[1].toFixed(2)); c.setAttribute('r', (1.3 + 1.6 * z + (lit ? 0.9 : 0)).toFixed(2));
       c.setAttribute('fill-opacity', ((0.3 + 0.7 * z) * dm).toFixed(2));
     });
     limbs.forEach((l, n) => {
@@ -327,6 +539,9 @@
   function mind(pose, t, now, hand, P, cx, cy) {
     const toward = (x, y) => P.map((q, i) => [(q[0] - cx) * x + (q[1] - cy) * y + q[2] * 5, i]).sort((a, b) => b[0] - a[0])[0][1];
     const m = { want: -1, limb: -1, speed: 3, rest: 2, size: 3.4 };
+    if (toy.squash > 0) return { ...m, want: toward(0, -1), speed: 16, size: 3.4 + 3.2 * toy.squash }; // squeezed to the top
+    if (tumbling()) return { ...m, speed: 15, rest: 0, size: 4.2 };
+    if (now - toy.at < 0.8 && toy.corner >= 0) return { ...m, want: toy.corner, speed: 24, size: 5 }; // rushes to where you touched
     if (hand >= 0) return { ...m, limb: 3 + hand, speed: 12, size: now - flashAt < 0.35 ? 6.5 : 3.8 }; // out to the fingertip, to meet you
     switch (pose) {
       case 'think': return { ...m, rest: 1e9 }; // stays on its corner and is carried around
@@ -337,6 +552,11 @@
       case 'oops': return { ...m, want: toward(0, 1), speed: 8, size: 1.6 };
       case 'words': return { ...m, want: toward(1, 0), speed: 9, size: 4 };
       case 'found': return { ...m, speed: 15, rest: 0, size: 4.6 };
+      case 'laugh': return { ...m, speed: 13, rest: 0, size: 4.4 };
+      case 'shy': return { ...m, want: toward(-1, 0.6), speed: 5, size: 2.4 };
+      case 'curious': return { ...m, want: toward(t < 1.2 ? 1 : -1, 0), speed: 9, size: 4.4 };
+      case 'sad': return { ...m, want: toward(0, 1), speed: 1.6, size: 2 };
+      case 'dizzy': return { ...m, speed: 7, rest: 0, size: 3 };
       case 'jig': return { ...m, speed: 12, rest: 0, size: 4 };
       case 'ask': return { ...m, limb: 4, speed: 10, size: step(now, 2.5) ? 3 : 5 }; // waits in the raised hand, blinking
       case 'wave': case 'show': return { ...m, limb: 4, speed: 12, size: 4.2 };
@@ -397,7 +617,7 @@
     if (!live() || !onScreen || document.hidden) { prev = 0; return; }
     const now = ms / 1000;
     if (act && now > act.until) act = null;
-    const pose = currentPose(now), busy = act || ptr || pose !== 'calm' || spin > 0.05 || now - typedAt < 2 || limbs.some((l) => l.out > 0) || yaw !== yawGoal || spark.k < 1 || now - spark.since < 0.4;
+    const pose = currentPose(now), busy = act || ptr || handled(now) || tumbling() || !toy.over || pose !== 'calm' || spin > 0.05 || now - typedAt < 2 || limbs.some((l) => l.out > 0) || yaw !== yawGoal || spark.k < 1 || now - spark.since < 0.4;
     if (busy || now - drawn > 0.12) { // sitting still: a look a few times a second is plenty
       const dt = Math.min(0.06, prev ? now - prev : 0.016), n = Math.max(1, Math.ceil(dt / 0.009)); // small steps keep the springs steady
       for (let i = 1; i <= n; i++) frame(now - dt + (dt * i) / n, dt / n);
@@ -454,18 +674,19 @@
       thinkBtn.classList.toggle('live', th.classList.contains('live'));
       thinkBtn.setAttribute('aria-expanded', String(th.open));
     }
-    const name = tr(!th ? 'Say hello to Pond' : th.open ? 'Hide thinking' : 'Show thinking');
-    if (btn.title !== name) { btn.title = name; btn.setAttribute('aria-label', name); }
+    if (th) { const name = tr(th.open ? 'Hide thinking' : 'Show thinking'); if (thinkBtn.title !== name) thinkBtn.title = name; }
+    const hello = tr('Say hello to Pond');
+    if (btn.getAttribute('aria-label') !== hello) btn.setAttribute('aria-label', hello);
     if (now > quirkAt) { // every half minute or so it does something small of its own accord
       quirkAt = now + 25 + Math.random() * 30;
       if (!STILL && !act && !working && !asking && !night && !ptr && now - typedAt > 5) feel(['tilt', 'stand', 'walk'][Math.floor(Math.random() * 3)]);
     }
     if (STILL && before !== `${working}${night}`) wake();
   }
-  // Click: open or close the thinking; when there is none, it just gets up for you.
-  function clicked() {
+  // The word beside it opens and closes the thinking.
+  function toggleThinking() {
     const th = thought();
-    if (!th) { feel('pop'); return; }
+    if (!th) return;
     th.open = !th.open;
     feel(th.open ? 'open' : 'shut');
     check();
@@ -497,8 +718,13 @@
     limbs = LIMBS.map(() => { const g = add('g'); g.setAttribute('visibility', 'hidden'); return { g, face: -1, out: 0, at: [0, 0], shown: false, lines: Array.from({ length: 12 }, () => add('line', g)), dot: add('circle', g) }; });
     sparks = [0, 1, 2].map(() => { const c = add('circle'); c.setAttribute('class', 'spark'); return c; });
     btn.appendChild(svg);
-    btn.addEventListener('click', clicked);
-    thinkBtn.addEventListener('click', clicked);
+    btn.addEventListener('pointerdown', grabbed);
+    btn.addEventListener('pointermove', dragged);
+    btn.addEventListener('pointerup', (e) => released(e));
+    btn.addEventListener('pointercancel', (e) => released(e, true)); // the finger went on to scroll the page
+    btn.addEventListener('contextmenu', (e) => { if (toy.touch) e.preventDefault(); }); // a long press is a squeeze
+    btn.addEventListener('click', (e) => { if (!e.detail) press(Math.floor(Math.random() * V.length)); }); // from the keyboard
+    thinkBtn.addEventListener('click', toggleThinking);
 
     const messages = document.getElementById('messages');
     new MutationObserver(seat).observe(messages, { childList: true });
@@ -545,5 +771,6 @@
   const THANKS = /(^|\W)(?<!\bno )(thanks|thank you|thx|good job|well done|nice work)(\W|$)|ありがと|助かった|さすが/i;
   function heard(text) { if (String(text || '').length < 80 && THANKS.test(text)) setTimeout(() => feel('thanks'), 50); } // once it has moved to the new reply
 
-  window.PondCompanion = { setMode, feel, setAsking, toolStarted, toolDone, speaking, heard };
+  const api = { setMode, feel, react, setAsking, toolStarted, toolDone, speaking, heard, onPoke: null }; // onPoke(count) -> { feeling, say }, set by app.js
+  window.PondCompanion = api;
 })();
