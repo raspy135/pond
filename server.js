@@ -107,6 +107,7 @@ import { getPublicSideProjects, sideProjectCommand, noteUserActivity } from './l
 import { loadPlugins, listPlugins, setPluginEnabled, savePluginSettings, reloadPlugins, handlePluginRoute, getPluginUiState, takeFooters, emitEvent } from './lib/plugins.js';
 import { getVapid, saveSubscription, removeSubscription, listSubscriptions, pushToAllDevices } from './lib/push.js';
 import { answerPoke } from './lib/poke.js';
+import { awayTag } from './lib/hunch.js';
 import { activeHistory, nowTag, personaText, completeJson, resolveSessionProfile, buildSystemPrompt, buildChatMessages, prepareSessionChatTurn, saveChatImages, compactSession, estimateSessionTokens, buildLiveContext, streamChat, runAgentTurn } from './lib/llm.js';
 import { executeJob, getRunningJobIds, getRunningJobs } from './lib/scheduler.js';
 import {
@@ -1470,7 +1471,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const session = (typeof body.sessionId === 'string' && /^[A-Za-z0-9_-]+$/.test(body.sessionId) ? await loadSession(body.sessionId) : null) || (await getActiveSession()).session;
       if (getRunningTurn(session.id)) return sendJson(res, 200, { answer: null });
-      const answer = await answerPoke({ sessionId: session.id, count: body.count, messages: activeHistory(session.messages), context: await buildLiveContext(), now: nowTag(), persona: personaText() }, completeJson);
+      const answer = await answerPoke({ sessionId: session.id, count: body.count, messages: activeHistory(session.messages), context: await buildLiveContext(), now: [nowTag(), await awayTag(session)].filter(Boolean).join('\n'), persona: personaText() }, completeJson);
       return sendJson(res, 200, { answer });
     }
 
