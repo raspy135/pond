@@ -90,6 +90,7 @@ npm start                   # or start.bat / ./start.sh
 - Searches your **whole mailbox history** (Gmail All Mail, every Microsoft 365 folder) — "list my bills / subscriptions".
 - Tracks your calendar (`.ics` sync), reminders, to-dos and routines, and gives morning / midday / evening briefings.
 - Sends **push notifications** to your phone and desktop — even when the app is closed.
+- Has a hunch about what you are up to (on a trip, out, asleep) from your calendar, your last words and how long you have been gone. No location needed.
 - Knows when to stay quiet: a do-not-disturb window means no "all clear" check-ins with nothing to act on.
 - **Nightly dream**: while you sleep, Pond reads the day's chats, remembers what matters, joins related memories and settles
   contradictions. When it can't tell which of two facts is right, it marks them as unconfirmed. You can undo the last dream.
