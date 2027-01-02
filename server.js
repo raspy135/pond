@@ -1699,7 +1699,7 @@ await ensureData();
 const newPassword = await ensureAuth();
 if (newPassword) console.log(passwordBanner(newPassword, { port: CONFIG.port, lang: CONFIG.language }));
 await loadRuntimeSettings();
-// Windows, first start after the update that brought the sandbox: the file root and Pond Share (lib/sandbox-upgrade.js).
+// Windows: a file root the sandbox can have, and Pond Share in it, for installs from earlier versions (lib/sandbox-upgrade.js).
 await sandboxUpgrade().catch((err) => console.error('[sandbox] upgrade step failed:', err?.message || err));
 await ensureLlmConfig();
 await migrateLegacyConversation();

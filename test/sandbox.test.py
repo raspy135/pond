@@ -9,6 +9,7 @@ The report is also written to test\\sandbox-result.log.
 """
 import argparse
 import http.server
+import json
 import os
 import pathlib
 import re
@@ -367,6 +368,49 @@ def main():
         ok, why = True, str(e)[:90]
     failures += not ok
     report("PASS" if ok else "FAIL", "home folder as root refused", "", why)
+
+    # Nothing that holds a Pond, whichever way it is given (lib/file-root.js keeps it from getting this far).
+    for label, kw in (("Pond's folder as root", {"root": str(REPO).upper()}), ("Pond's folder as rw", {"rw": [str(REPO)]}),
+                      ("home folder as rw", {"rw": [str(USER)]})):
+        try:
+            AppContainerSandbox(NAME, str(HOME), **kw)
+            ok, why = False, "accepted"
+        except ValueError as e:
+            ok, why = True, str(e)[:90]
+        failures += not ok
+        report("PASS" if ok else "FAIL", f"{label} refused", "", why)
+
+    # Another container (Pond moved or copied) with the same record gets its own access.
+    other = AppContainerSandbox(NAME + ".b", str(HOME), root=str(root_b), rx=[BASE_HOME])
+    try:
+        other.prepare(log=say)
+        ok = write_probe(other, root_b)
+    finally:
+        for p in (BASE_HOME, str(root_b)):
+            subprocess.run(["icacls", p, "/remove:g", f"*{other.sid_str}", "/Q"], capture_output=True)
+        other.delete_profile()
+    failures += not ok
+    report("PASS" if ok else "FAIL", "record of another container not trusted", "", "")
+
+    # A record from v0.7.7 or earlier: folders a cwd had opened are closed, the rest is granted again.
+    stray = ROOT / "stray"
+    stray.mkdir()
+    sa = AppContainerSandbox(NAME, str(HOME), root=str(root_a), rw=[str(stray)], rx=[BASE_HOME])
+    sa.prepare(log=say)
+    ok = write_probe(sa, stray)
+    rec = json.loads((HOME / "grants.json").read_text(encoding="utf-8"))
+    rec.pop("__sid__")
+    (HOME / "grants.json").write_text(json.dumps(rec), encoding="utf-8")
+    sa = AppContainerSandbox(NAME, str(HOME), root=str(root_a), rx=[BASE_HOME])
+    sa.prepare(log=say)
+    ok = ok and write_probe(sa, root_a) and not write_probe(sa, stray)
+    failures += not ok
+    report("PASS" if ok else "FAIL", "old record: stray folder closed", "", "")
+
+    import appcontainer_sandbox as acs
+    ok = acs._console_text("アクセスが拒否されました。".encode("utf-8")).startswith("アクセス") and acs._console_text(b"\x83\x8c\xff")
+    failures += not ok
+    report("PASS" if ok else "FAIL", "console text in any code page", "", "")
 
     stop.set()
     if accepted:

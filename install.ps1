@@ -33,10 +33,15 @@
   function Say($m)  { Write-Host "[pond] $m" -ForegroundColor Cyan }
   function Fail($m) { Write-Host "[pond] $m" -ForegroundColor Red; throw $m }  # throw (not exit) so `| iex` doesn't close the window
   function NodeOk { try { $v = & node -p "process.versions.node.split('.')[0]" 2>$null; return ([int]$v -ge 18) } catch { return $false } }
-  function PyOk {
-    foreach ($c in @(@('py', '-3'), @('python'))) {
-      try { $v = & $c[0] @($c | Select-Object -Skip 1) -c "import sys; print(sys.version_info[1])" 2>$null
-            if ($LASTEXITCODE -eq 0 -and [int]$v -ge 9) { return $true } } catch { }
+  # The Microsoft Store's Python doesn't count: it can't run in Pond's sandbox (lib/python-store.js).
+  function PyOk([switch]$AllowStore) {
+    $cands = @(@{ Bin = 'py'; Pre = @('-3') }, @{ Bin = 'python'; Pre = @() })
+    foreach ($d in @("$env:LOCALAPPDATA\Programs\Python", $env:ProgramFiles)) {
+      Get-ChildItem -Path "$d\Python3*\python.exe" -ErrorAction SilentlyContinue | ForEach-Object { $cands += @{ Bin = $_.FullName; Pre = @() } }
+    }
+    foreach ($c in $cands) {
+      try { $v = & $c.Bin @($c.Pre) -c "import sys; print(sys.version_info[1]); print(sys.base_prefix)" 2>$null
+            if ($LASTEXITCODE -eq 0 -and [int]$v[0] -ge 9 -and ($AllowStore -or $v[1] -notmatch '\\WindowsApps\\PythonSoftwareFoundation\.Python\.3')) { return $true } } catch { }
     }
     return $false
   }
@@ -59,7 +64,8 @@
       winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements --silent | Out-Host
       $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
     }
-    if (-not (PyOk)) { Fail (T 'Python 3.9+ is required - install it from https://www.python.org/downloads/ (tick "Add to PATH") and run this again.' 'Python 3.9 \u4ee5\u4e0a\u304c\u5fc5\u8981\u3067\u3059\u3002https://www.python.org/downloads/ \u304b\u3089\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u3057\u3066\uff08\u300cAdd to PATH\u300d\u306b\u30c1\u30a7\u30c3\u30af\uff09\u3001\u3082\u3046\u4e00\u5ea6\u5b9f\u884c\u3057\u3066\u304f\u3060\u3055\u3044\u3002') }
+    # Only the Store's Python and no winget: go on; setup says what is missing.
+    if (-not (PyOk -AllowStore)) { Fail (T 'Python 3.9+ is required - install it from https://www.python.org/downloads/ (tick "Add to PATH") and run this again.' 'Python 3.9 \u4ee5\u4e0a\u304c\u5fc5\u8981\u3067\u3059\u3002https://www.python.org/downloads/ \u304b\u3089\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb\u3057\u3066\uff08\u300cAdd to PATH\u300d\u306b\u30c1\u30a7\u30c3\u30af\uff09\u3001\u3082\u3046\u4e00\u5ea6\u5b9f\u884c\u3057\u3066\u304f\u3060\u3055\u3044\u3002') }
   }
 
   # 2) Download or update Pond (keeps .env and data\)

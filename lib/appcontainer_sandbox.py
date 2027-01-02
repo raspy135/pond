@@ -189,10 +189,19 @@ def _sid_to_str(sid) -> str:
         LocalFree(ctypes.cast(p, ctypes.c_void_p))
 
 
+def _console_text(b: bytes) -> str:
+    """What a Windows console tool printed: in the OEM code page (cp932 on Japanese Windows) unless the console is
+    set to UTF-8. Never Python's own default, which is UTF-8 here (Pond sets PYTHONUTF8)."""
+    try:
+        return b.decode("utf-8")
+    except UnicodeDecodeError:
+        return b.decode("oem", "replace")
+
+
 def _icacls(path: str, *args: str) -> None:
-    r = subprocess.run(["icacls", path, *args, "/Q"], capture_output=True, text=True)
+    r = subprocess.run(["icacls", path, *args, "/Q"], capture_output=True)
     if r.returncode != 0:
-        raise OSError(f"icacls {path} {' '.join(args)} failed: {(r.stderr or r.stdout).strip()}")
+        raise OSError(f"icacls {path} {' '.join(args)} failed: {_console_text(r.stderr or r.stdout).strip()}")
 
 
 GetStdHandle = _fn(_k32, "GetStdHandle", wt.HANDLE, wt.DWORD)
@@ -238,6 +247,18 @@ def _too_broad(p: str) -> str:
     return ""
 
 
+def _holds_pond(p: str, home: str) -> str:
+    """Why p can't be writable in the sandbox ("" when it can): this Pond's program or data is in it, or it is
+    another Pond's folder. Scripts could read the keys in .env and change Pond itself. (lib/file-root.js keeps
+    such a folder from being the file root; this is the last check before access is given.)"""
+    p = os.path.realpath(p)
+    if _inside(os.path.realpath(os.path.dirname(HERE)), p) or _inside(os.path.realpath(home), p):
+        return "Pond itself is in it"
+    if os.path.isfile(os.path.join(p, "server.js")) and os.path.isfile(os.path.join(p, "lib", "appcontainer_sandbox.py")):
+        return "it is a Pond's program folder"
+    return ""
+
+
 class AppContainerSandbox:
     """One AppContainer profile per Pond instance (name derived from its data folder).
     root: Pond's file root — the sandbox's own folder, like a container's. When it changes, the previous root
@@ -250,13 +271,17 @@ class AppContainerSandbox:
         self.home = os.path.abspath(home)
         self.root = os.path.abspath(root) if root else None
         if self.root:
-            why = _too_broad(self.root)
+            why = _too_broad(self.root) or _holds_pond(self.root, self.home)
             if why:
                 raise ValueError(
                     f"Pond's file root is {self.root}, which the sandbox can't be given: {why}. Set a folder of "
                     "Pond's own as the file root (Agent Hub › Sentinel, e.g. "
-                    f"{os.path.join(os.environ.get('USERPROFILE', '~'), 'Pond')}); reach other folders through "
+                    f"{os.path.join(os.environ.get('USERPROFILE', '~'), 'PondFiles')}); reach other folders through "
                     "this computer's probe (run_on_machine).")
+        for p in rw:
+            why = p and (_too_broad(os.path.abspath(p)) or _holds_pond(p, self.home))
+            if why:
+                raise ValueError(f"the sandbox can't be given {p}: {why}.")
         # drop folders inside another one (a run folder inside the file root, …)
         rw_all = [os.path.abspath(p) for p in [self.root, *rw] if p]
         self.rw = [p for i, p in enumerate(rw_all)
@@ -295,7 +320,9 @@ class AppContainerSandbox:
 
     def prepare(self, log=None) -> None:
         """Grant the ACLs the run needs. Each folder is granted once (remembered with its creation time, so a
-        folder deleted and made again is granted again); the first grant of a big folder takes a while."""
+        folder deleted and made again is granted again); the first grant of a big folder takes a while.
+        The record is for one container SID: with another one (Pond's folder was moved or copied, so its container
+        has another name) none of it counts."""
         log = log or (lambda m: print(m, file=sys.stderr))
         for d in ("tmp", r"AppData\Roaming", r"AppData\Local", "py"):
             os.makedirs(os.path.join(self.home, d), exist_ok=True)
@@ -307,6 +334,15 @@ class AppContainerSandbox:
         except (FileNotFoundError, ValueError):
             granted = {}
         changed = False
+
+        sid = granted.pop("__sid__", None)
+        if sid is None and granted:  # written by v0.7.7 or earlier: whose grants these are isn't known
+            self._revoke_strays(granted, log)
+            granted = {"__root__": granted["__root__"]} if granted.get("__root__") else {}
+        elif sid != self.sid_str:
+            granted = {}  # another container's, maybe still in use (a copied Pond): left as they are
+        changed = changed or sid != self.sid_str
+        granted["__sid__"] = self.sid_str
 
         old_root = granted.pop("__root__", None)
         if self.root and old_root and _norm(old_root) != _norm(self.root):
@@ -365,15 +401,34 @@ class AppContainerSandbox:
         self._install_py_helpers()
         self._export_ca_bundle()
 
+    def _revoke_strays(self, granted: dict, log) -> None:
+        """Up to v0.7.7 run_powershell's cwd could be any folder, and the sandbox kept write access to it."""
+        data = os.path.dirname(self.home)
+        for key in granted:
+            p = key[3:]
+            if not key.startswith("rw:") or _norm(p) == _norm(self.home) or any(_inside(p, q) for q in self.rw):
+                continue
+            if _norm(os.path.dirname(p)) == _norm(data) and p.endswith("-runs"):
+                continue
+            if granted.get("__root__") and _norm(p) == _norm(granted["__root__"]):
+                continue  # the previous file root: prepare() takes it away
+            self._revoke(p, log)
+
     def _revoke(self, p: str, log) -> None:
         if not os.path.isdir(p):
             return
-        log(f"[pond sandbox] the file root moved: removing the sandbox's access to {p}")
+        log(f"[pond sandbox] removing the sandbox's access to {p} (no longer its folder)")
         try:
             _icacls(p, "/remove:g", f"*{self.sid_str}")
+        except OSError as e:
+            if _holds_pond(p, self.home):
+                raise  # never run a script that can still change Pond
+            log(f"[pond sandbox]   could not remove it: {e}")
+            return
+        try:
             _icacls(p, "/setintegritylevel", "(OI)(CI)M")
         except OSError as e:
-            log(f"[pond sandbox]   could not remove it: {e}")
+            log(f"[pond sandbox]   could not set its integrity level back: {e}")
 
     def _install_py_helpers(self) -> None:
         src = os.path.join(HERE, "sandbox_forward.py")
@@ -705,6 +760,8 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    for _s in (sys.stdout, sys.stderr):  # Pond reads UTF-8, also when run_powershell starts this
+        _s.reconfigure(encoding="utf-8", errors="replace")
     try:
         sys.exit(main())
     except Exception as e:  # one readable line for the tool result, not a traceback

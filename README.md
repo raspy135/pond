@@ -243,7 +243,7 @@ through Sentinel, it updates itself when Pond does, and **Remove** in Agent Hub 
 ## The sandbox (Windows)
 
 On Windows, `run_python` and `run_powershell` run in a sandbox of Windows' own (an AppContainer — nothing to
-install): they can read and write only Pond's own folder (`%USERPROFILE%\Pond`, the file root), and reach the
+install): they can read and write only Pond's own folder (`%USERPROFILE%\PondFiles`, the file root), and reach the
 internet and your local network. The rest of your files, Pond's `.env` and `data\`, and other programs on this
 computer are out of reach — except the model servers Pond is set up with, so a script can still call your local
 model at `http://127.0.0.1:<port>`. Anything else on this computer goes through its probe (Agent Hub → Machines),
@@ -252,9 +252,13 @@ with Sentinel approvals, like any other machine.
 - `POND_SANDBOX_FORWARD=8080,11434` in `.env` lets scripts reach more local servers.
 - `POND_SANDBOX=off` runs them as your user instead, as before.
 - The first run gives the sandbox access to the file root, which takes a moment for a big folder. Pond refuses a
-  file root that is your whole home folder or a drive.
+  file root that is your whole home folder, a drive, or a folder with a Pond in it.
+- **Updating from v0.6.0–v0.7.7:** the file root was `%USERPROFILE%\Pond`. If Pond itself is installed there (the
+  installer's default), the file root becomes `%USERPROFILE%\PondFiles` and Pond Share moves along; your other files
+  stay, and Pond lists them once in the chat. Otherwise nothing changes.
+- The Microsoft Store's Python can't run in the sandbox. The installer uses python.org's Python instead.
 - **Updating from a version without the sandbox:** if your file root was the default (Documents), it becomes
-  `%USERPROFILE%\Pond` and Pond Share moves there with its pages and files — your other documents stay where they
+  `%USERPROFILE%\PondFiles` and Pond Share moves there with its pages and files — your other documents stay where they
   are, and Pond no longer reads them. A file root you chose yourself stays, and is what the sandbox can use. Pond
   says so once in the chat. Change the folder in Agent Hub → Sentinel.
 

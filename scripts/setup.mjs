@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { migrateBrowserServers, isPlaywrightEntry, playwrightEntry, playwrightBrowser, installBrowserCommand, PLAYWRIGHT_PKG, findChrome, browserMode, BRIDGE_EXTENSION_URL } from '../lib/browser-setup.js';
 import { findBlender, blenderSupported, blenderMcpBin, isBlenderEntry, blenderEntry, installBlenderMcp, BLENDER_ADDON_PAGE } from '../lib/blender-setup.js';
 import { ensureAuth, passwordBanner } from '../lib/auth.js';
+import { isStorePath, isStorePython, installedPythons } from '../lib/python-store.js';
 import { SMALLTIDE_URL, SMALLTIDE_MODEL, SMALLTIDE_CONTEXT, SMALLTIDE_DOWNLOAD_GB, defaultSmalltideHome, findSmalltideGpu, smalltideUp,
   smalltideInstalled, installSmalltide, startSmalltide, waitForSmalltide, isSmalltideUrl } from '../lib/smalltide.js';
 import { findTailscale, tailscaleStatus, tailscaleRunning, servedUrl, freeHttpsPort, runTailscale, installTailscale } from '../lib/tailscale.js';
@@ -110,14 +111,25 @@ function runPy(bin, args, opts = {}) {
 }
 function findPython() {
   const cands = process.platform === 'win32'
-    ? [['py', ['-3']], ['python', []], ['python3', []]]
+    ? [['py', ['-3']], ['python', []], ['python3', []], ...installedPythons().map((p) => [p, []])]
     : [['python3', []], ['python', []]];
+  let store = null; // the Microsoft Store's Python: only when there is no other (lib/python-store.js)
   for (const [bin, pre] of cands) {
     const r = runPy(bin, [...pre, '--version']);
     const m = `${r.stdout || ''}${r.stderr || ''}`.match(/Python (3\.(\d+)(?:\.\d+)?)/);
-    if (r.status === 0 && m && Number(m[2]) >= 9) return { bin, pre, version: m[1] }; // the Windows Store "python" stub fails this
+    if (r.status !== 0 || !m || Number(m[2]) < 9) continue; // also the "python" stub that only opens the Store
+    const py = { bin, pre, version: m[1] };
+    if (!isStorePython(bin, pre)) return py;
+    store ||= { ...py, store: true };
   }
-  return null;
+  return store;
+}
+// The Python that .venv was made with, when it is the Microsoft Store's: its version ("3.12"), else ''.
+function storeVenv() {
+  try {
+    const cfg = readFileSync(path.join(VENV, 'pyvenv.cfg'), 'utf8');
+    return process.platform === 'win32' && isStorePath(cfg) ? cfg.match(/^\s*version\s*=\s*(\d+\.\d+)/mi)?.[1] || 'unknown' : '';
+  } catch { return ''; }
 }
 async function ensurePython() {
   const py = findPython();
@@ -126,6 +138,21 @@ async function ensurePython() {
     const cmd = process.platform === 'win32' ? 'winget install -e --id Python.Python.3.12' : process.platform === 'darwin' ? 'brew install python' : 'sudo apt install python3 python3-venv';
     console.log(C.d(L(`  Install it with: ${cmd}   then run setup again.`, `  インストール方法： ${cmd}   そのあと、もう一度セットアップを実行してください。`)));
     return false;
+  }
+  if (py.store) {
+    console.log(`\n${C.y(L("Only the Microsoft Store's Python was found. It can't run in Pond's sandbox, so Pond's run_python won't work.", 'Microsoft Store 版の Python しか見つかりません。Pond のサンドボックスでは動かないため、Pond の Python 実行は使えません。'))}`);
+    console.log(C.d(L('  Install the regular one with: winget install -e --id Python.Python.3.12   then run setup again.', '  通常版のインストール方法： winget install -e --id Python.Python.3.12   そのあと、もう一度セットアップを実行してください。')));
+  }
+  const fromStore = py.store ? '' : storeVenv();
+  if (fromStore) {
+    console.log(C.d(L(`Switching Pond's Python environment (.venv) from the Microsoft Store's Python to Python ${py.version}…`, `Pond 用の Python 環境（.venv）を Microsoft Store 版から Python ${py.version} に切り替え中…`)));
+    // Same version: the packages in it still fit. Another one: start it over (they are installed again below).
+    const same = py.version.startsWith(`${fromStore}.`);
+    const r = runPy(py.bin, [...py.pre, '-m', 'venv', ...(same ? ['--upgrade', '--without-pip'] : ['--clear']), VENV], { timeout: 180000 });
+    if (r.status !== 0) {
+      console.log(C.y(L("Couldn't switch it: close Pond, delete the .venv folder and run setup again.", '切り替えられませんでした。Pond を閉じて .venv フォルダを削除し、もう一度セットアップを実行してください。')));
+      console.log(C.d(`  ${String(r.stderr || r.stdout || '').trim().split('\n').slice(-2).join(' ')}`));
+    }
   }
   if (!existsSync(VENV_PY)) {
     process.stdout.write(C.d(L(`Creating Pond's Python environment (.venv) with Python ${py.version}… `, `Pond 用の Python 環境（.venv）を Python ${py.version} で作成中… `)));
